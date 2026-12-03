@@ -1,0 +1,12 @@
+Mozilla PDF.js, pdfjs-dist 4.10.38 (Apache License 2.0).
+Upstream: https://github.com/mozilla/pdf.js/tree/v4.10.38
+The two browser bundles are repackaged for opening reader-studio.html from disk.
+From a temporary directory, install pdfjs-dist@4.10.38 and esbuild@0.25.12.
+For each name in pdf and pdf.worker, run:
+node_modules/.bin/esbuild node_modules/pdfjs-dist/build/NAME.mjs --bundle --format=iife --minify --platform=browser --define:import.meta.url=document.baseURI --outfile=NAME.js
+
+The upstream browser bundles carry the Mozilla Foundation notice reproduced in
+NOTICE-Mozilla.txt. The JPEG 2000 decoder bundled in pdf.worker.js incorporates
+OpenJPEG and Mozilla's pdf.js.openjpeg wrapper. Their notices accompany this
+directory as LICENSE-openjpeg and LICENSE-openjpeg-wrapper.
+https://github.com/mozilla/pdf.js/blob/v4.10.38/external/openjpeg/README.md
