@@ -1,5 +1,7 @@
 # ![Folio 7 · 七页，iPod nano 7 小说与漫画阅读器](artwork/folio7-banner.png)
 
+[**↓ 下载 Folio 7 · 1.0 RC1**](https://github.com/wxhwxhwxh2002/nano7-reader/releases/tag/v1.0.0-rc.1)
+
 在 iPod nano 7 上看小说和漫画。可以直接复制 UTF-8 文本或图片，也可以用随附的 Folio 7 Studio 在电脑上把 EPUB、PDF、CBZ 整理成书库。漫画支持双击放大和日漫翻页方向，小说与漫画都能存书签；边读边听时音量键照常调音乐。
 
 ## 第一次使用
