@@ -13,6 +13,7 @@
 #import <ImageIO/ImageIO.h>
 #include <sys/stat.h>
 #include <dirent.h>
+#include <unistd.h>
 
 #include "../device/reader_next.c"
 
@@ -89,10 +90,19 @@ bool rn_fs_write_parts(const char *path, const void *const *ptrs, const uint32_t
     fclose(f);
     return ok;
 }
+static uint32_t s_host_del_ops = 0;
+
 bool rn_fs_remove(const char *path)
 {
+    s_host_del_ops++;
     char p[1024]; map_path(path, p);
     return remove(p) == 0;
+}
+bool rn_fs_rmdir(const char *path)
+{
+    s_host_del_ops++;
+    char p[1024]; map_path(path, p);
+    return rmdir(p) == 0;
 }
 
 bool rn_file_open(rn_file_t *f, const char *path)

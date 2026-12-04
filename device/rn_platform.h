@@ -162,6 +162,7 @@ uint32_t  rn_fs_read_all(const char *path, void *buf, uint32_t max_len);
 bool      rn_fs_write_all(const char *path, const void *buf, uint32_t len);
 bool      rn_fs_write_parts(const char *path, const void *const *ptrs, const uint32_t *lens, int nparts);
 bool      rn_fs_remove(const char *path);
+bool      rn_fs_rmdir(const char *path);
 
 bool      rn_file_open(rn_file_t *f, const char *path);
 bool      rn_file_seek(rn_file_t *f, uint32_t offset);
@@ -298,6 +299,8 @@ static inline bool     rn_fs_write_parts(const char *path, const void *const *pt
 { return hb_fs_write_parts(path, (void *const *)ptrs, lens, nparts); }
 static inline bool     rn_fs_remove(const char *path)
 { return hb_fs_remove(path); }
+static inline bool     rn_fs_rmdir(const char *path)
+{ return hb_fs_rmdir(path); }
 
 static inline bool rn_file_open(rn_file_t *f, const char *path)
 {

@@ -1,0 +1,9 @@
+Folio 7 · 七页　1.0 RC2
+
+自己安装：先打开 docs/安装与使用.md，用文本编辑器也可以阅读。
+需要本地 AI 助手：打开 docs/给安装助手.md，把第一段任务复制给它。
+已安装 NanoApps 1.0.1 / ABI 2 的 2015 款设备：解压 Folio-7-ABI2.zip，将 Reader Next.nanoapp 整个放进 Nano 的 Apps。升级请先备份旧应用和 Data/ReaderNext。
+仍是原厂系统：先读教程第 1 节，跟随 NanoApps 上游准备环境。
+随附的 sample/第一本书.txt 可以直接放进 Nano 的 Books。电脑导书请完整解压总包，用桌面 Chrome 或 Edge 打开 studio/reader-studio.html。
+
+机内删除：书架「管理」删除整本；章节页「管理」仅删除所选章。确认前看清名称。删除无法撤销，先保留原书和需要的进度备份。详细操作见 docs/安装与使用.md。

@@ -33,6 +33,7 @@
 #include "rn_themes.h"
 #include "rn_hud.h"
 #include "rn_bookmarks.h"
+#include "rn_delete.h"
 
 #define RN_ZOOM_W           720
 #define RN_ZOOM_H           1080
@@ -242,6 +243,13 @@ static uint64_t            s_bm_work_id;
 static rn_view_t           s_bm_back;
 static uint8_t             s_toc_tab; /* 0 = 目录, 1 = 书签 */
 
+/* On-device book & chapter management / safe sliced deletion state */
+static char                s_lib_root[32];
+static uint8_t             s_shelf_manage;
+static uint8_t             s_chap_manage;
+static uint8_t             s_del_confirm;
+static rn_del_job_t        s_del_job;
+
 /* Touch & gesture arbitration state */
 static int             s_prev_down;
 static int             s_press_x, s_press_y;
@@ -409,6 +417,9 @@ static void rn_open_settings(rn_view_t back_view)
     rn_jpg_job_cancel();
     if (s_zoom_buf && !s_zoom_ready) rn_free_zoom();
     rn_auto_cache_stats(&s_cache_stat_files, &s_cache_stat_bytes);
+    s_shelf_manage = 0;
+    s_chap_manage = 0;
+    s_del_confirm = 0;
     s_settings_back = back_view;
     s_view = RN_VIEW_SETTINGS;
     s_scroll_vel = 0;
@@ -2007,9 +2018,185 @@ static void rn_jump_to_bookmark(int idx)
     s_dirty = 1;
 }
 
+static int rn_shelf_max_scroll(void);
+static int rn_chap_max_scroll(void);
+
+static void rn_queue_purge(uint64_t work_id, uint64_t chap_id)
+{
+    uint8_t out = 0;
+    for (uint8_t i = 0; i < s_save_pending; i++) {
+        bool drop = (s_save_queue[i].work == work_id) &&
+                    (chap_id == 0 || s_save_queue[i].chapter == chap_id);
+        if (!drop) s_save_queue[out++] = s_save_queue[i];
+    }
+    s_save_pending = out;
+    if (!s_save_pending) s_save_urgent = 0;
+    if (s_last_saved.work == work_id && (chap_id == 0 || s_last_saved.chapter == chap_id))
+        memset(&s_last_saved, 0, sizeof(s_last_saved));
+}
+
+static void rn_del_prepare_work(int work_idx)
+{
+    if (work_idx < 0 || work_idx >= s_work_count) return;
+    const rn_work_t *w = &s_works[work_idx];
+    if (!rn_del_path_safe(w->path, s_lib_root)) {
+        rn_toast_show("路径受保护，无法删除");
+        return;
+    }
+    memset(&s_del_job, 0, sizeof(s_del_job));
+    s_del_job.is_work     = 1;
+    s_del_job.work_idx    = work_idx;
+    s_del_job.chap_idx    = -1;
+    s_del_job.work_id     = w->id_hash;
+    s_del_job.legacy_ok   = w->legacy_ok;
+    s_del_job.legacy_hash = w->legacy_ok ? rn_fnv64_str(w->name) : 0;
+    rn_copy_str(s_del_job.lib_root, sizeof(s_del_job.lib_root), s_lib_root);
+    rn_copy_str(s_del_job.label, sizeof(s_del_job.label), w->name);
+    rn_copy_str(s_del_job.root_path, sizeof(s_del_job.root_path), w->path);
+    s_del_confirm = 1;
+    s_scroll_vel = 0;
+    s_scroll_frac = 0;
+    s_dirty = 1;
+}
+
+/* Single-chapter deletion STRICTLY targets only the selected chapter path — never
+ * auto-escalates to whole-work deletion so unseen/long-named sibling folders stay safe. */
+static void rn_del_prepare_chap(int chap_idx)
+{
+    if (s_open_work < 0 || s_open_work >= s_work_count) return;
+    if (chap_idx < 0 || chap_idx >= s_chap_count) return;
+    const rn_work_t *w = &s_works[s_open_work];
+    const rn_chapter_t *c = &s_chapters[chap_idx];
+    if (!rn_del_path_safe(c->path, s_lib_root)) {
+        rn_toast_show("路径受保护，无法删除");
+        return;
+    }
+    memset(&s_del_job, 0, sizeof(s_del_job));
+    s_del_job.is_work     = 0;
+    s_del_job.work_idx    = s_open_work;
+    s_del_job.chap_idx    = chap_idx;
+    s_del_job.work_id     = w->id_hash;
+    s_del_job.chap_id     = c->id;
+    size_t clen = strlen(c->path);
+    s_del_job.clear_thumb = (clen > 0 && strncmp(w->cover_path, c->path, clen) == 0 &&
+                             (w->cover_path[clen] == 0 || w->cover_path[clen] == '/')) ? 1 : 0;
+    rn_copy_str(s_del_job.lib_root, sizeof(s_del_job.lib_root), s_lib_root);
+    rn_copy_str(s_del_job.label, sizeof(s_del_job.label), c->name);
+    rn_copy_str(s_del_job.root_path, sizeof(s_del_job.root_path), c->path);
+    s_del_confirm = 1;
+    s_scroll_vel = 0;
+    s_scroll_frac = 0;
+    s_dirty = 1;
+}
+
+static void rn_del_finish(void)
+{
+    /* Strictly require zero errors AND confirmed removal of root_path before
+     * touching any saved progress, bookmarks, or thumbnails! */
+    bool fully_removed = (!s_del_job.failed) && (!rn_fs_exists(s_del_job.root_path));
+    if (!fully_removed) s_del_job.failed = 1;
+
+    if (s_del_job.is_work) {
+        if (fully_removed) {
+            rn_queue_purge(s_del_job.work_id, 0);
+            uint64_t lh = rn_prefs_get_last_hash(&s_prefs);
+            if (lh == s_del_job.work_id || (s_del_job.legacy_ok && lh == s_del_job.legacy_hash)) {
+                rn_prefs_set_last_hash(&s_prefs, 0);
+                rn_prefs_save(&s_prefs);
+            }
+            s_bm_work_id = 0;
+            memset(&s_bm_store, 0, sizeof(s_bm_store));
+        }
+        rn_prefetch_invalidate();
+        rn_thumb_invalidate_all();
+        s_open_work = -1;
+        s_open_chap = 0;
+        s_chap_count = 0;
+
+        s_work_count = rn_library_scan(s_lib_root, s_works, RN_MAX_WORKS);
+        s_recent_work = rn_find_recent_work();
+        rn_preload_cached_thumbs();
+        if (s_work_count == 0) s_shelf_manage = 0;
+        s_shelf_scroll = rn_clamp(s_shelf_scroll, 0, rn_shelf_max_scroll());
+        rn_cache_invalidate();
+        rn_toast_show(fully_removed ? "已删除书籍" : "部分文件未能删除，可重试");
+        s_dirty = 1;
+        return;
+    }
+
+    /* Single-chapter deletion finish */
+    if (fully_removed) {
+        rn_queue_purge(s_del_job.work_id, s_del_job.chap_id);
+    }
+    rn_prefetch_invalidate();
+
+    if (s_open_work >= 0 && s_open_work < s_work_count) {
+        rn_work_t *w = &s_works[s_open_work];
+        if (fully_removed) {
+            rn_ensure_bookmarks_loaded();
+            bool bm_changed = false;
+            for (int i = (int)s_bm_store.count - 1; i >= 0; i--) {
+                if (s_bm_store.items[i].chapter == s_del_job.chap_id) {
+                    rn_bm_remove(&s_bm_store, i);
+                    bm_changed = true;
+                }
+            }
+            if (bm_changed) rn_bm_save(&s_bm_store);
+
+            if (s_del_job.clear_thumb) {
+                rn_thumb_invalidate_all();
+                w->cover_path[0] = 0;
+            }
+        }
+
+        s_chap_count = rn_scan_chapters(w, s_chapters, RN_MAX_CHAPTERS);
+        w->item_count = (uint16_t)(s_chap_count > 65535 ? 65535 : s_chap_count);
+        if (s_chap_count <= 0) {
+            /* No readable chapters remain -> return to shelf & rescan */
+            s_chap_manage = 0;
+            s_open_work = -1;
+            s_view = RN_VIEW_SHELF;
+            s_work_count = rn_library_scan(s_lib_root, s_works, RN_MAX_WORKS);
+            s_recent_work = rn_find_recent_work();
+            rn_preload_cached_thumbs();
+            s_shelf_scroll = rn_clamp(s_shelf_scroll, 0, rn_shelf_max_scroll());
+        } else {
+            int found = -1;
+            for (int i = 0; i < s_chap_count; i++) {
+                if (s_chapters[i].id == w->recent_id) { found = i; break; }
+            }
+            if (found >= 0) {
+                w->last_chapter = (uint16_t)found;
+            } else if (fully_removed) {
+                int fallback = rn_clamp(s_del_job.chap_idx, 0, s_chap_count - 1);
+                w->last_chapter = (uint16_t)fallback;
+                w->recent_id = s_chapters[fallback].id;
+                w->disk_chapter = 0;
+            }
+            if (!w->cover_path[0] && w->kind == RN_KIND_COMIC_DIRS) {
+                int si = 0, st = 0, ss = 0;
+                char sfirst[RN_PATH_CAP], scov[RN_PATH_CAP];
+                rn_dir_peek_media(s_chapters[0].path, &si, &st, &ss, sfirst, scov);
+                rn_copy_str(w->cover_path, sizeof(w->cover_path), scov[0] ? scov : sfirst);
+            }
+            s_chap_scroll = rn_clamp(s_chap_scroll, 0, rn_chap_max_scroll());
+            int first_vis = s_chap_scroll / RN_CHAP_ROW_H;
+            int last_vis  = first_vis + 7;
+            if (last_vis >= s_chap_count) last_vis = s_chap_count - 1;
+            for (int i = first_vis; i <= last_vis; i++) rn_read_chapter(w, &s_chapters[i]);
+        }
+    }
+    rn_cache_invalidate();
+    rn_toast_show(fully_removed ? "已删除章节" : "部分文件未能删除，可重试");
+    s_dirty = 1;
+}
+
 static void rn_open_work(int work_idx, bool direct_resume)
 {
     if (work_idx < 0 || work_idx >= s_work_count) return;
+    s_shelf_manage = 0;
+    s_chap_manage = 0;
+    s_del_confirm = 0;
     s_open_work = work_idx;
     rn_work_t *w = &s_works[work_idx];
     rn_ensure_bookmarks_loaded();
@@ -2094,6 +2281,12 @@ static void rn_draw_status_row(uint32_t *dst, int dst_h, int y0, uint32_t ink, u
     rn_gfx_battery(dst, 212, y0 + (RN_STATUS_H - 9) / 2, s_sys.battery_pct, s_sys.charging, ink, accent);
 }
 
+static inline uint32_t rn_danger_fg(const rn_palette_t *p, bool on_header)
+{
+    bool dark = (s_prefs.night != 0) || (on_header && p->skeuo_header);
+    return dark ? 0xFF6B63u : 0xC8332Bu;
+}
+
 static void rn_render_shelf_header_cache(void)
 {
     if (!rn_ensure_ui_pool()) return;
@@ -2115,8 +2308,12 @@ static void rn_render_shelf_header_cache(void)
     /* Nav row (y = 21..57) — crisp vertical alignment */
     rn_text_draw_centered(dst, 10, RN_STATUS_H + 1, 56, hdr_h - RN_STATUS_H - 2, "书架", RN_FONT_XL, true, p->header_ink);
 
-    char cnt_s[20]; strcpy(cnt_s, "共 "); rn_fmt_uint(cnt_s + strlen(cnt_s), (uint32_t)s_work_count); strcat(cnt_s, " 本");
-    rn_text_draw_centered(dst, 68, RN_STATUS_H + 2, 92, hdr_h - RN_STATUS_H - 2, cnt_s, RN_FONT_SM, false, p->header_muted);
+    if (s_shelf_manage) {
+        rn_text_draw_centered(dst, 66, RN_STATUS_H + 2, 104, hdr_h - RN_STATUS_H - 2, "点右侧删除", RN_FONT_SM, true, rn_danger_fg(p, true));
+    } else {
+        char cnt_s[20]; strcpy(cnt_s, "共 "); rn_fmt_uint(cnt_s + strlen(cnt_s), (uint32_t)s_work_count); strcat(cnt_s, " 本");
+        rn_text_draw_centered(dst, 68, RN_STATUS_H + 2, 92, hdr_h - RN_STATUS_H - 2, cnt_s, RN_FONT_SM, false, p->header_muted);
+    }
 
     rn_gfx_rrect(dst, 174, RN_STATUS_H + 5, 56, 28, 7, p->skeuo_header ? 0x4A5362 : p->card, 1,
                  p->skeuo_header ? 0x1E222A : p->border);
@@ -2134,7 +2331,14 @@ static void rn_render_shelf_footer_cache(void)
     s_rn_clip_h = bot_h;
     rn_gfx_rect(dst, 0, 0, RN_SCREEN_W, bot_h, p->bg);
     rn_gfx_rect(dst, 0, 0, RN_SCREEN_W, 1, p->border);
-    rn_text_draw(dst, RN_SCREEN_W, bot_h, 12, 5, 128, p->name, RN_FONT_XS, false, p->muted, false);
+    rn_text_draw(dst, RN_SCREEN_W, bot_h, 12, 5, 148, p->name, RN_FONT_XS, false, p->muted, false);
+    if (s_work_count > 0) {
+        uint32_t bg = s_shelf_manage ? p->accent : p->card;
+        uint32_t bd = s_shelf_manage ? p->accent : p->border;
+        uint32_t fg = s_shelf_manage ? p->accent_ink : p->ink;
+        rn_gfx_rrect(dst, 174, 3, 56, 20, 6, bg, 1, bd);
+        rn_text_draw_centered(dst, 174, 3, 56, 20, s_shelf_manage ? "完成" : "管理", RN_FONT_XS, true, fg);
+    }
     s_rn_clip_h = RN_SCREEN_H;
     s_cache_ftr_ok = 1;
 }
@@ -2200,23 +2404,38 @@ static const uint32_t *rn_get_cached_row(int row_idx, int row_h, int max_slots)
         else    rn_gfx_default_book_cover(dst, 18, 10, RN_THUMB_W, RN_THUMB_H, w->id_hash,
                                           w->kind <= RN_KIND_TXT_DIR);
 
-        rn_text_draw(dst, RN_SCREEN_W, row_h, 72, 10, 118, w->name, RN_FONT_MD, true, p->ink, true);
-        const char *badge = (w->kind == RN_KIND_TXT_FILE) ? "TXT" :
-                            (w->kind == RN_KIND_TXT_DIR)  ? "章"  : "漫";
-        rn_gfx_rrect(dst, 193, 10, 29, 18, 5, p->bg, 1, p->border);
-        rn_text_draw_centered(dst, 193, 10, 29, 18, badge, RN_FONT_XS, true, p->ink);
+        if (s_shelf_manage) {
+            rn_text_draw(dst, RN_SCREEN_W, row_h, 72, 10, 96, w->name, RN_FONT_MD, true, p->ink, true);
+            char meta[48]; meta[0] = 0;
+            rn_fmt_uint(meta, w->item_count);
+            if (w->kind == RN_KIND_TXT_FILE) strcat(meta, " KB");
+            else if (w->kind == RN_KIND_COMIC_FLAT) strcat(meta, " 页");
+            else if (w->kind == RN_KIND_TXT_DIR) strcat(meta, " 章");
+            else strcat(meta, " 话");
+            rn_text_draw(dst, RN_SCREEN_W, row_h, 72, 33, 96, meta, RN_FONT_SM, false, p->muted, true);
+            rn_gfx_progress_bar(dst, 72, 58, 92, 5, w->last_pct, p->border, p->accent);
+            uint32_t dfg = rn_danger_fg(p, false);
+            rn_gfx_rrect(dst, 174, 26, 50, 28, 7, p->card, 1, dfg);
+            rn_text_draw_centered(dst, 174, 26, 50, 28, "删除", RN_FONT_SM, true, dfg);
+        } else {
+            rn_text_draw(dst, RN_SCREEN_W, row_h, 72, 10, 118, w->name, RN_FONT_MD, true, p->ink, true);
+            const char *badge = (w->kind == RN_KIND_TXT_FILE) ? "TXT" :
+                                (w->kind == RN_KIND_TXT_DIR)  ? "章"  : "漫";
+            rn_gfx_rrect(dst, 193, 10, 29, 18, 5, p->bg, 1, p->border);
+            rn_text_draw_centered(dst, 193, 10, 29, 18, badge, RN_FONT_XS, true, p->ink);
 
-        char meta[48]; meta[0] = 0;
-        rn_fmt_uint(meta, w->item_count);
-        if (w->kind == RN_KIND_TXT_FILE) strcat(meta, " KB");
-        else if (w->kind == RN_KIND_COMIC_FLAT) strcat(meta, " 页");
-        else if (w->kind == RN_KIND_TXT_DIR) strcat(meta, " 章");
-        else strcat(meta, " 话");
-        rn_text_draw(dst, RN_SCREEN_W, row_h, 72, 33, 152, meta, RN_FONT_SM, false, p->muted, true);
+            char meta[48]; meta[0] = 0;
+            rn_fmt_uint(meta, w->item_count);
+            if (w->kind == RN_KIND_TXT_FILE) strcat(meta, " KB");
+            else if (w->kind == RN_KIND_COMIC_FLAT) strcat(meta, " 页");
+            else if (w->kind == RN_KIND_TXT_DIR) strcat(meta, " 章");
+            else strcat(meta, " 话");
+            rn_text_draw(dst, RN_SCREEN_W, row_h, 72, 33, 152, meta, RN_FONT_SM, false, p->muted, true);
 
-        rn_gfx_progress_bar(dst, 72, 58, 108, 5, w->last_pct, p->border, p->accent);
-        char pct[8]; rn_fmt_uint(pct, w->last_pct); strcat(pct, "%");
-        rn_text_draw(dst, RN_SCREEN_W, row_h, 185, 52, 39, pct, RN_FONT_XS, false, p->muted, false);
+            rn_gfx_progress_bar(dst, 72, 58, 108, 5, w->last_pct, p->border, p->accent);
+            char pct[8]; rn_fmt_uint(pct, w->last_pct); strcat(pct, "%");
+            rn_text_draw(dst, RN_SCREEN_W, row_h, 185, 52, 39, pct, RN_FONT_XS, false, p->muted, false);
+        }
     } else if (s_view == RN_VIEW_CHAPTERS) {
         if (!s_chapters[row_idx].loaded)
             rn_read_chapter(&s_works[s_open_work], &s_chapters[row_idx]);
@@ -2224,7 +2443,7 @@ static const uint32_t *rn_get_cached_row(int row_idx, int row_h, int max_slots)
         bool is_last = (s_open_work >= 0 && row_idx == (int)s_works[s_open_work].last_chapter);
         rn_gfx_rrect(dst, 10, 3, 220, 56, 9, p->card, 1, is_last ? p->accent : p->border);
         if (is_last) rn_gfx_rect(dst, 10, 11, 3, 40, p->accent);
-        rn_text_draw(dst, RN_SCREEN_W, row_h, 20, 9, 178, c->name, RN_FONT_MD, is_last, p->ink, true);
+        rn_text_draw(dst, RN_SCREEN_W, row_h, 20, 9, s_chap_manage ? 148 : 178, c->name, RN_FONT_MD, is_last, p->ink, true);
 
         char st[36];
         if (c->done) strcpy(st, "已读完");
@@ -2240,14 +2459,20 @@ static const uint32_t *rn_get_cached_row(int row_idx, int row_h, int max_slots)
         } else {
             strcpy(st, "未读");
         }
-        rn_text_draw(dst, RN_SCREEN_W, row_h, 20, 33, 166, st, RN_FONT_SM, false,
+        rn_text_draw(dst, RN_SCREEN_W, row_h, 20, 33, s_chap_manage ? 148 : 166, st, RN_FONT_SM, false,
                      c->done ? p->accent : p->muted, false);
-        bool has_bm = false;
-        for (int bi = 0; bi < (int)s_bm_store.count; bi++) {
-            if (s_bm_store.items[bi].chapter == c->id) { has_bm = true; break; }
+        if (s_chap_manage) {
+            uint32_t dfg = rn_danger_fg(p, false);
+            rn_gfx_rrect(dst, 174, 17, 48, 28, 7, p->card, 1, dfg);
+            rn_text_draw_centered(dst, 174, 17, 48, 28, "删除", RN_FONT_SM, true, dfg);
+        } else {
+            bool has_bm = false;
+            for (int bi = 0; bi < (int)s_bm_store.count; bi++) {
+                if (s_bm_store.items[bi].chapter == c->id) { has_bm = true; break; }
+            }
+            if (has_bm) rn_gfx_bookmark_icon(dst, 193, 25, 7, 10, true, p->accent);
+            rn_text_draw(dst, RN_SCREEN_W, row_h, 208, 19, 18, "›", RN_FONT_LG, false, p->muted, false);
         }
-        if (has_bm) rn_gfx_bookmark_icon(dst, 193, 25, 7, 10, true, p->accent);
-        rn_text_draw(dst, RN_SCREEN_W, row_h, 208, 19, 18, "›", RN_FONT_LG, false, p->muted, false);
     } else if (s_view == RN_VIEW_BOOKMARKS || (s_view == RN_VIEW_TXT_TOC && s_toc_tab == 1)) {
         const rn_bookmark_t *bm = &s_bm_store.items[row_idx];
         bool cur = false;
@@ -2350,7 +2575,7 @@ static void rn_draw_shelf(uint32_t *fb)
     } else {
         int y = hdr_h + 6 - s_shelf_scroll;
         if (y > hdr_h) rn_gfx_rect(fb, 0, hdr_h, RN_SCREEN_W, (y < view_bot ? y : view_bot) - hdr_h, p->bg);
-        if (s_recent_work >= 0 && s_recent_work < s_work_count) {
+        if (!s_shelf_manage && s_recent_work >= 0 && s_recent_work < s_work_count) {
             if (!s_cache_hero_ok) rn_render_shelf_hero_cache();
             if (y + RN_SHELF_HERO_H > hdr_h && y < view_bot && s_ui_pool)
                 rn_blit_32_clipped(fb, rn_ui_hero_buf(), y, RN_SHELF_HERO_H, hdr_h, view_bot);
@@ -2411,13 +2636,19 @@ static void rn_render_chap_header_cache(void)
                  p->skeuo_header ? 0x1E222A : p->border);
     rn_text_draw_centered(dst, 174, RN_STATUS_H + 5, 56, 28, "设置", RN_FONT_MD, true, p->header_ink);
 
-    /* Continue Reading CTA strip (y = 58..102) */
+    /* Continue Reading / Manage Mode CTA strip (y = 58..102) */
     rn_gfx_rect(dst, 0, nav_bot, RN_SCREEN_W, hdr_h - nav_bot, p->bg);
-    rn_gfx_rrect(dst, 10, nav_bot + 5, 220, 34, 9, p->accent, 0, 0);
-    int last_c = (s_open_work >= 0 && s_chap_count > 0) ? rn_clamp((int)s_works[s_open_work].last_chapter, 0, s_chap_count - 1) : 0;
-    strcpy(s_str_tmp, "继续阅读 · ");
-    if (s_chap_count > 0) rn_copy_str(s_str_tmp + strlen(s_str_tmp), 60, s_chapters[last_c].name);
-    rn_text_draw_centered(dst, 18, nav_bot + 5, 204, 34, s_str_tmp, RN_FONT_MD, true, p->accent_ink);
+    if (s_chap_manage) {
+        uint32_t dfg = rn_danger_fg(p, false);
+        rn_gfx_rrect(dst, 10, nav_bot + 5, 220, 34, 9, p->card, 1, dfg);
+        rn_text_draw_centered(dst, 18, nav_bot + 5, 204, 34, "点右侧删除 · 点此完成", RN_FONT_MD, true, dfg);
+    } else {
+        rn_gfx_rrect(dst, 10, nav_bot + 5, 220, 34, 9, p->accent, 0, 0);
+        int last_c = (s_open_work >= 0 && s_chap_count > 0) ? rn_clamp((int)s_works[s_open_work].last_chapter, 0, s_chap_count - 1) : 0;
+        strcpy(s_str_tmp, "继续阅读 · ");
+        if (s_chap_count > 0) rn_copy_str(s_str_tmp + strlen(s_str_tmp), 60, s_chapters[last_c].name);
+        rn_text_draw_centered(dst, 18, nav_bot + 5, 204, 34, s_str_tmp, RN_FONT_MD, true, p->accent_ink);
+    }
     rn_gfx_rect(dst, 0, hdr_h - 1, RN_SCREEN_W, 1, p->border);
     s_rn_clip_h = RN_SCREEN_H;
     s_cache_hdr_ok = 1;
@@ -2435,7 +2666,16 @@ static void rn_render_chap_footer_cache(void)
     rn_gfx_rect(dst, 0, 0, RN_SCREEN_W, 1, p->border);
     char foot[40]; strcpy(foot, "共 "); rn_fmt_uint(foot + strlen(foot), (uint32_t)s_chap_count);
     strcat(foot, s_works[s_open_work].kind == RN_KIND_TXT_DIR ? " 章" : " 话");
-    rn_text_draw(dst, RN_SCREEN_W, bot_h, 12, 5, 92, foot, RN_FONT_XS, false, p->muted, false);
+    rn_text_draw(dst, RN_SCREEN_W, bot_h, 10, 5, 58, foot, RN_FONT_XS, false, p->muted, false);
+
+    /* Manage button: x=68..112 (when >6 chaps) or x=110..160 (when <=6 chaps) */
+    int mg_x = (s_chap_count > 6) ? 68 : 110;
+    int mg_w = (s_chap_count > 6) ? 44 : 50;
+    uint32_t mg_bg = s_chap_manage ? p->accent : p->card;
+    uint32_t mg_bd = s_chap_manage ? p->accent : p->border;
+    uint32_t mg_fg = s_chap_manage ? p->accent_ink : p->ink;
+    rn_gfx_rrect(dst, mg_x, 3, mg_w, 20, 6, mg_bg, 1, mg_bd);
+    rn_text_draw_centered(dst, mg_x, 3, mg_w, 20, s_chap_manage ? "完成" : "管理", RN_FONT_XS, true, mg_fg);
 
     char bmlbl[20];
     strcpy(bmlbl, "书签");
@@ -2443,15 +2683,15 @@ static void rn_render_chap_footer_cache(void)
         strcat(bmlbl, " ");
         rn_fmt_uint(bmlbl + strlen(bmlbl), (uint32_t)s_bm_store.count);
     }
-    int bm_x = (s_chap_count > 6) ? 108 : 166;
-    int bm_w = (s_chap_count > 6) ? 60 : 64;
+    int bm_x = (s_chap_count > 6) ? 116 : 166;
+    int bm_w = (s_chap_count > 6) ? 56 : 64;
     bool has_bm = (s_bm_store.count > 0);
     rn_gfx_rrect(dst, bm_x, 3, bm_w, 20, 6, p->card, 1, has_bm ? p->accent : p->border);
     rn_text_draw_centered(dst, bm_x, 3, bm_w, 20, bmlbl, RN_FONT_XS, has_bm, has_bm ? p->accent : p->ink);
 
     if (s_chap_count > 6) {
-        rn_gfx_rrect(dst, 174, 3, 56, 20, 6, p->card, 1, p->accent);
-        rn_text_draw_centered(dst, 174, 3, 56, 20, "跳章", RN_FONT_XS, true, p->accent);
+        rn_gfx_rrect(dst, 176, 3, 54, 20, 6, p->card, 1, p->accent);
+        rn_text_draw_centered(dst, 176, 3, 54, 20, "跳章", RN_FONT_XS, true, p->accent);
     }
     s_rn_clip_h = RN_SCREEN_H;
     s_cache_ftr_ok = 1;
@@ -2945,6 +3185,22 @@ static void rn_draw_settings(uint32_t *fb)
     rn_text_draw_centered(fb, 166, 380, 54, 28, "清理", RN_FONT_SM, has_c, has_c ? p->accent : p->muted);
 }
 
+#define RN_DEL_MODAL_X    12
+#define RN_DEL_MODAL_Y   102
+#define RN_DEL_MODAL_W   216
+#define RN_DEL_MODAL_H   224
+#define RN_DEL_BTN_Y     268
+#define RN_DEL_BTN_H      42
+#define RN_DEL_CAN_X      22
+#define RN_DEL_CAN_W      92
+#define RN_DEL_OK_X      126
+#define RN_DEL_OK_W       92
+
+static inline bool rn_pt_in_rect(int px, int py, int rx, int ry, int rw, int rh)
+{
+    return px >= rx && px < rx + rw && py >= ry && py < ry + rh;
+}
+
 static void rn_draw_all(void)
 {
     uint32_t *fb = rn_fb();
@@ -2957,6 +3213,53 @@ static void rn_draw_all(void)
     else if (s_view == RN_VIEW_SETTINGS)   rn_draw_settings(fb);
     else if (s_view == RN_VIEW_TXT_TOC)    rn_draw_txt_toc(fb);
     else if (s_view == RN_VIEW_BOOKMARKS)  rn_draw_bookmarks(fb);
+
+    if (s_del_job.active) {
+        const rn_palette_t *p = rn_pal();
+        uint32_t dfg = rn_danger_fg(p, false);
+        rn_gfx_rect_alpha(fb, 0, 0, RN_SCREEN_W, RN_SCREEN_H, 0x000000, 150);
+        rn_gfx_rrect(fb, 16, 146, 208, 138, 12, p->card, 1, p->border);
+        rn_text_draw_centered(fb, 24, 158, 192, 26, "正在删除…", RN_FONT_LG, true, p->ink);
+        rn_text_draw_centered(fb, 24, 188, 192, 22, s_del_job.label, RN_FONT_SM, true, p->muted);
+        char cnt[44];
+        if (s_del_job.phase == RN_DEL_PHASE_META) {
+            strcpy(cnt, "正在清理存档，请勿断开");
+        } else {
+            strcpy(cnt, "已清理 ");
+            rn_fmt_uint(cnt + strlen(cnt), s_del_job.removed);
+            strcat(cnt, " 项，请勿断开");
+        }
+        rn_text_draw_centered(fb, 24, 214, 192, 20, cnt, RN_FONT_XS, false, dfg);
+        rn_gfx_rrect(fb, 30, 246, 180, 8, 4, p->border, 0, 0);
+        int phase = (int)((s_frame * 6u) % 240u);
+        if (phase > 120) phase = 240 - phase;
+        rn_gfx_rrect(fb, 30 + phase, 246, 60, 8, 4, 0xC8332B, 0, 0);
+        return;
+    }
+
+    if (s_del_confirm) {
+        const rn_palette_t *p = rn_pal();
+        uint32_t dfg = rn_danger_fg(p, false);
+        rn_gfx_rect_alpha(fb, 0, 0, RN_SCREEN_W, RN_SCREEN_H, 0x000000, 145);
+        rn_gfx_rrect(fb, RN_DEL_MODAL_X, RN_DEL_MODAL_Y, RN_DEL_MODAL_W, RN_DEL_MODAL_H, 12, p->card, 1, p->border);
+        const char *title = s_del_job.is_work ? "删除书籍？" : "删除章节？";
+        rn_text_draw_centered(fb, 20, 114, 200, 26, title, RN_FONT_LG, true, p->ink);
+        rn_text_draw_centered(fb, 20, 146, 200, 24, s_del_job.label, RN_FONT_MD, true, dfg);
+        rn_gfx_rect(fb, 24, 178, 192, 1, p->border);
+        if (s_del_job.is_work) {
+            rn_text_draw_centered(fb, 20, 188, 200, 22, "将从设备永久删除此书", RN_FONT_XS, false, p->muted);
+            rn_text_draw_centered(fb, 20, 212, 200, 22, "同时清理进度、书签与封面", RN_FONT_XS, false, p->muted);
+        } else {
+            rn_text_draw_centered(fb, 20, 188, 200, 22, "将从设备永久删除此章节", RN_FONT_XS, false, p->muted);
+            rn_text_draw_centered(fb, 20, 212, 200, 22, "其余章节的进度与书签保留", RN_FONT_XS, false, p->muted);
+        }
+        rn_text_draw_centered(fb, 20, 236, 200, 20, "操作不可恢复", RN_FONT_XS, true, dfg);
+        rn_gfx_rrect(fb, RN_DEL_CAN_X, RN_DEL_BTN_Y, RN_DEL_CAN_W, RN_DEL_BTN_H, 8, p->bg, 1, p->border);
+        rn_text_draw_centered(fb, RN_DEL_CAN_X, RN_DEL_BTN_Y, RN_DEL_CAN_W, RN_DEL_BTN_H, "取消", RN_FONT_MD, false, p->ink);
+        rn_gfx_rrect(fb, RN_DEL_OK_X, RN_DEL_BTN_Y, RN_DEL_OK_W, RN_DEL_BTN_H, 8, 0xC8332B, 0, 0);
+        rn_text_draw_centered(fb, RN_DEL_OK_X, RN_DEL_BTN_Y, RN_DEL_OK_W, RN_DEL_BTN_H, "确认删除", RN_FONT_MD, true, 0xFFFFFF);
+        return;
+    }
 
     if (s_chap_opt_active) {
         const rn_palette_t *p = rn_pal();
@@ -3030,7 +3333,7 @@ static void rn_draw_all(void)
  * ========================================================================= */
 static int rn_shelf_max_scroll(void)
 {
-    int content_h = 6 + (s_recent_work >= 0 ? (RN_SHELF_HERO_H + 6) : 0) + s_work_count * RN_SHELF_ROW_H + 14;
+    int content_h = 6 + ((!s_shelf_manage && s_recent_work >= 0) ? (RN_SHELF_HERO_H + 6) : 0) + s_work_count * RN_SHELF_ROW_H + 14;
     int view_h = RN_SCREEN_H - RN_SHELF_HDR_H - RN_SHELF_BOT_H;
     return content_h > view_h ? (content_h - view_h) : 0;
 }
@@ -3232,39 +3535,80 @@ static void rn_handle_tap(int x, int y)
             rn_open_settings(RN_VIEW_SHELF);
             return;
         }
-        if (y < RN_SHELF_HDR_H || y >= RN_SCREEN_H - RN_SHELF_BOT_H || s_work_count == 0) return;
+        if (y >= RN_SCREEN_H - RN_SHELF_BOT_H) {
+            if (s_work_count > 0 && x >= 164) {
+                s_shelf_manage ^= 1;
+                s_shelf_scroll = rn_clamp(s_shelf_scroll, 0, rn_shelf_max_scroll());
+                s_scroll_vel = 0;
+                s_scroll_frac = 0;
+                rn_cache_invalidate();
+                s_dirty = 1;
+            }
+            return;
+        }
+        if (y < RN_SHELF_HDR_H || s_work_count == 0) return;
         int cy = y - RN_SHELF_HDR_H + s_shelf_scroll - 6;
-        if (s_recent_work >= 0) {
+        if (!s_shelf_manage && s_recent_work >= 0) {
             if (cy >= 0 && cy < RN_SHELF_HERO_H) { rn_open_work(s_recent_work, true); return; }
             cy -= (RN_SHELF_HERO_H + 6);
         }
         if (cy >= 0) {
             int idx = cy / RN_SHELF_ROW_H;
-            if (idx >= 0 && idx < s_work_count) rn_open_work(idx, false);
+            if (idx >= 0 && idx < s_work_count) {
+                if (s_shelf_manage) {
+                    if (x >= 164) rn_del_prepare_work(idx);
+                } else {
+                    rn_open_work(idx, false);
+                }
+            }
         }
         return;
     }
 
     if (s_view == RN_VIEW_CHAPTERS) {
         if (y < RN_SHELF_HDR_H) {
-            if (x < 84) { s_view = RN_VIEW_SHELF; s_chap_jump_open = 0; rn_cache_invalidate(); s_dirty = 1; }
-            else if (x >= 164) { rn_open_settings(RN_VIEW_CHAPTERS); }
+            if (x < 84) {
+                s_view = RN_VIEW_SHELF;
+                s_chap_jump_open = 0;
+                s_chap_manage = 0;
+                rn_cache_invalidate();
+                s_dirty = 1;
+            } else if (x >= 164) {
+                rn_open_settings(RN_VIEW_CHAPTERS);
+            }
             return;
         }
         if (y < RN_CHAP_HDR_H) {
-            if (s_open_work >= 0) rn_open_work(s_open_work, true);
+            if (s_chap_manage) {
+                s_chap_manage = 0;
+                rn_cache_invalidate();
+                s_dirty = 1;
+            } else if (s_open_work >= 0) {
+                rn_open_work(s_open_work, true);
+            }
             return;
         }
         if (y >= RN_SCREEN_H - RN_CHAP_BOT_H) {
-            if (s_chap_count > 6 && x >= 170) {
+            bool hit_manage = (s_chap_count > 6) ? (x >= 64 && x < 114) : (x >= 104 && x < 163);
+            if (hit_manage && s_chap_count > 0) {
+                s_chap_manage ^= 1;
+                s_chap_jump_open = 0;
+                s_scroll_vel = 0;
+                s_scroll_frac = 0;
+                rn_cache_invalidate();
+                s_dirty = 1;
+            } else if (s_chap_count > 6 && x >= 174) {
+                s_chap_manage = 0;
                 s_chap_jump_open = 1;
                 s_chap_jump_drag = 0;
                 s_chap_jump_idx = rn_clamp(s_chap_scroll / RN_CHAP_ROW_H, 0, s_chap_count - 1);
                 s_scroll_vel = 0;
                 s_scroll_frac = 0;
+                rn_cache_invalidate();
                 s_dirty = 1;
-            } else if ((s_chap_count > 6 && x >= 102 && x < 170) ||
-                       (s_chap_count <= 6 && x >= 156)) {
+            } else if ((s_chap_count > 6 && x >= 114 && x < 174) ||
+                       (s_chap_count <= 6 && x >= 163)) {
+                s_chap_manage = 0;
                 rn_ensure_bookmarks_loaded();
                 s_bm_back = RN_VIEW_CHAPTERS;
                 s_bm_scroll = 0;
@@ -3276,14 +3620,19 @@ static void rn_handle_tap(int x, int y)
             }
             return;
         }
-        int idx = (y - RN_CHAP_HDR_H + s_chap_scroll - 6) / RN_CHAP_ROW_H;
-        if (idx >= 0 && idx < s_chap_count) {
-            if (s_open_work >= 0 && s_works[s_open_work].kind == RN_KIND_TXT_DIR) {
-                s_open_chap = idx;
-                rn_read_chapter(&s_works[s_open_work], &s_chapters[idx]);
-                rn_open_txt_path(s_chapters[idx].path, s_chapters[idx].saved_pos);
-            } else {
-                rn_open_comic_chapter(idx, -1);
+        int cy = y - RN_CHAP_HDR_H + s_chap_scroll - 6;
+        if (cy >= 0) {
+            int idx = cy / RN_CHAP_ROW_H;
+            if (idx >= 0 && idx < s_chap_count) {
+                if (s_chap_manage) {
+                    if (x >= 164) rn_del_prepare_chap(idx);
+                } else if (s_open_work >= 0 && s_works[s_open_work].kind == RN_KIND_TXT_DIR) {
+                    s_open_chap = idx;
+                    rn_read_chapter(&s_works[s_open_work], &s_chapters[idx]);
+                    rn_open_txt_path(s_chapters[idx].path, s_chapters[idx].saved_pos);
+                } else {
+                    rn_open_comic_chapter(idx, -1);
+                }
             }
         }
         return;
@@ -3433,6 +3782,8 @@ static void rn_free_all_heap(bool flush_progress)
     s_zoom_cached = 0;
     s_zoom_is_g4 = 0;
     s_chap_opt_active = 0;
+    s_del_confirm = 0;
+    s_del_job.active = 0;
     s_warm_page = -1;
 }
 
@@ -3467,6 +3818,8 @@ void rn_app_init(int w, int h)
     s_zoom_w = RN_ZOOM_W;
     s_zoom_h = RN_ZOOM_H;
     s_chap_opt_active = s_chap_jump_open = s_chap_jump_drag = 0;
+    s_shelf_manage = s_chap_manage = s_del_confirm = 0;
+    memset(&s_del_job, 0, sizeof(s_del_job));
     s_warm_page = -1;
     s_scroll_vel = s_scroll_frac = s_drag_vel16 = 0;
     s_bm_scroll = 0;
@@ -3483,9 +3836,14 @@ void rn_app_init(int w, int h)
     s_open_chap = 0;
     s_view = RN_VIEW_SHELF;
 
+    rn_copy_str(s_lib_root, sizeof(s_lib_root), "/Books");
     s_work_count = rn_library_scan("/Books", s_works, RN_MAX_WORKS);
     if (s_work_count == 0) {
-        s_work_count = rn_library_scan("/Data/Reader", s_works, RN_MAX_WORKS);
+        int alt = rn_library_scan("/Data/Reader", s_works, RN_MAX_WORKS);
+        if (alt > 0) {
+            rn_copy_str(s_lib_root, sizeof(s_lib_root), "/Data/Reader");
+            s_work_count = alt;
+        }
     }
     rn_ensure_state_dirs();
     s_recent_work = rn_find_recent_work();
@@ -3535,7 +3893,54 @@ void rn_app_frame(int touch_x, int touch_y, int down)
      * ===================================================================== */
     bool hud_consumed = false;
     bool step1_deferred_ui = false;
-    if (s_chap_opt_active) {
+    if (s_del_job.active) {
+        /* Deletion actively mutating FAT32: ignore touches cleanly so no partial abort! */
+        s_preempt_valid = 0;
+        hud_consumed = true;
+    } else if (s_del_confirm) {
+        s_preempt_valid = 0;
+        if (down && !s_prev_down) {
+            s_press_x = x; s_press_y = y; s_moved = 0;
+            s_last_input_ms = now;
+        } else if (down && s_prev_down) {
+            s_last_input_ms = now;
+            int ax = rn_abs(x - s_press_x), ay = rn_abs(y - s_press_y);
+            if ((ax > ay ? ax : ay) > s_moved) s_moved = ax > ay ? ax : ay;
+        } else if (!down && s_prev_down) {
+            s_last_input_ms = now;
+            if (s_moved <= RN_TAP_SLOP) {
+                bool in_modal = rn_pt_in_rect(s_press_x, s_press_y,
+                                              RN_DEL_MODAL_X, RN_DEL_MODAL_Y,
+                                              RN_DEL_MODAL_W, RN_DEL_MODAL_H);
+                bool in_ok    = rn_pt_in_rect(s_press_x, s_press_y,
+                                              RN_DEL_OK_X, RN_DEL_BTN_Y,
+                                              RN_DEL_OK_W, RN_DEL_BTN_H) &&
+                                rn_pt_in_rect(x, y,
+                                              RN_DEL_OK_X, RN_DEL_BTN_Y,
+                                              RN_DEL_OK_W, RN_DEL_BTN_H);
+                bool in_can   = rn_pt_in_rect(s_press_x, s_press_y,
+                                              RN_DEL_CAN_X, RN_DEL_BTN_Y,
+                                              RN_DEL_CAN_W, RN_DEL_BTN_H);
+                if (in_ok) {
+                    s_del_confirm = 0;
+                    rn_release_comic_pools();
+                    rn_ensure_ui_pool();
+                    if (!rn_del_start(&s_del_job)) {
+                        rn_toast_show("路径受保护，无法删除");
+                    } else {
+                        step1_deferred_ui = true; /* flush "正在删除…" frame immediately */
+                    }
+                    s_dirty = 1;
+                } else if (in_can || !in_modal) {
+                    /* Cancel button OR any of the 4 backdrop mask edges dismisses safely;
+                     * dead space inside card (incl. gap between buttons) does nothing. */
+                    s_del_confirm = 0;
+                    s_dirty = 1;
+                }
+            }
+        }
+        hud_consumed = true;
+    } else if (s_chap_opt_active) {
         if (s_preempt_valid) {
             int py = rn_clamp(s_preempt_y, 0, RN_SCREEN_H - 1);
             s_preempt_valid = 0;
@@ -3887,7 +4292,14 @@ void rn_app_frame(int touch_x, int touch_y, int down)
      * flushes the 0 ms preview / loading pill to MIPI LCD immediately first!
      * ===================================================================== */
     bool finger_idle = !down && !s_prev_down && !step1_deferred_ui;
-    if (finger_idle && s_chap_opt_active) {
+    if (s_del_job.active && !step1_deferred_ui) {
+        if (rn_del_step(&s_del_job)) {
+            rn_del_finish();
+        }
+        s_dirty = 1;
+        rn_draw_all();
+        s_dirty = 0;
+    } else if (finger_idle && s_chap_opt_active) {
         rn_step_chapter_opt();
         if (s_dirty) { rn_draw_all(); s_dirty = 0; }
     } else if (finger_idle && s_pending_comic_load) {

@@ -1,12 +1,14 @@
 # ![Folio 7 · 七页，iPod nano 7 小说与漫画阅读器](artwork/folio7-banner.png)
 
-[**↓ 下载 Folio 7 · 1.0 RC1**](https://github.com/wxhwxhwxh2002/nano7-reader/releases/tag/v1.0.0-rc.1)
+[**↓ 下载 Folio 7 · 1.0 RC2**](https://github.com/wxhwxhwxh2002/nano7-reader/releases/tag/v1.0.0-rc.2)
 
 在 iPod nano 7 上看小说和漫画。可以直接复制 UTF-8 文本或图片，也可以用随附的 Folio 7 Studio 在电脑上把 EPUB、PDF、CBZ 整理成书库。漫画支持双击放大和日漫翻页方向，小说与漫画都能存书签；边读边听时音量键照常调音乐。
 
+RC2 新增机内书库管理。要腾出空间，在书架点「管理」可删整本书；在章节列表点「管理」可单独删一章。[操作与备份说明](docs/安装与使用.md#在-nano-上删书或删章节)
+
 ## 第一次使用
 
-下载 [RC1 发布页](https://github.com/wxhwxhwxh2002/nano7-reader/releases/tag/v1.0.0-rc.1) 的 `Folio-7-1.0-RC1.zip` 并完整解压。普通用户只需要这个试用包。设备端已在 **2015 款 iPod nano 7，1.1.2（39A10023），NanoApps 1.0.1 / ABI 2** 上测试。
+下载 [RC2 发布页](https://github.com/wxhwxhwxh2002/nano7-reader/releases/tag/v1.0.0-rc.2) 的 `Folio-7-1.0-RC2.zip` 并完整解压。普通用户只需要这个试用包。设备端已在 **2015 款 iPod nano 7，1.1.2（39A10023），NanoApps 1.0.1 / ABI 2** 上测试。
 
 - [自己安装、导入第一本书和回退](docs/安装与使用.md)
 - [交给本地 agent 安装，含可复制的任务说明](docs/给安装助手.md)
@@ -28,7 +30,7 @@ make -C device PYTHON="$(command -v python)"
 python device/package_nanoapp.py
 ```
 
-产物在 `device/build/Folio-7-ABI2.zip`。上游工具在 ZIP 中写入打包时间，比较独立构建时请核对解压后的三个文件。安装教程列有设备包和主程序指纹，完整包的 `SHA256SUMS.txt` 还列有图标与 manifest 的指纹。安装 macOS 命令行开发工具后可运行 `python tests/round12_polish_test.py`，用临时生成的样本复核 R12 的缩放锚点、触摸抢占、文本边界和书签角标。
+产物在 `device/build/Folio-7-ABI2.zip`。上游工具在 ZIP 中写入打包时间，比较独立构建时请核对解压后的三个文件。安装教程列有设备包和主程序指纹，完整包的 `SHA256SUMS.txt` 还列有图标与 manifest 的指纹。安装 macOS 命令行开发工具后可运行 `python tests/round12_polish_test.py`，用临时生成的样本复核 R12 的缩放锚点、触摸抢占、文本边界和书签角标。运行 `python tests/round13_delete_test.py` 可在临时书库复核删除按钮边界、章节保留、部分失败与每帧删除次数。
 
 ## 许可与试用范围
 
