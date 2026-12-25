@@ -35,9 +35,7 @@ python device/package_nanoapp.py
 The output is `device/build/Folio-7-ABI2.zip`. The upstream tool writes the packaging time into the ZIP, so compare the three extracted files between builds. With the macOS command line tools, `python tests/round12_polish_test.py` checks zoom anchoring, touch preemption, text boundaries and the bookmark badge, and `python tests/round13_delete_test.py` checks delete buttons, chapter preservation, partial failures and per-frame deletion counts.
 
 ## License and scope
-
 Original code and icons are MIT. The full-size 8×8 IDCT in the JPEG decoder follows the MPEG-2 reference implementation; its coefficients and function are under the [MSSG notice](licenses/MSSG-IDCT.txt). NanoApps, ipodhax and silverutil notices are in the [SDK license](licenses/NanoApps-MIT.txt), and the offline PDF component's notices and build steps are in [pdfjs](studio/pdfjs/BUILD.txt). See the [install guide](docs/install-and-use.md) for what has and hasn't been tested.
-
 The device package also links some libgcc integer routines from GCC 15.2; the license and runtime exception are in `licenses/GCC-*.txt`.
 
 ## English Guide & Supported Formats
