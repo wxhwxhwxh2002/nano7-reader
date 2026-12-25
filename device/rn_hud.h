@@ -4,15 +4,15 @@
  * Layer 1 (Compact, ~27% total screen occlusion, >73% reading viewport open):
  *   - Top bar (44 px): Back, Title (centered), TOC button
  *   - Bottom bar (76 px, y = 356..432):
- *       Row A (y = 356..390): [‹] page/pct [›] micro-steppers + [更多] toggle
+ *       Row A (y = 356..390): [‹] page/pct [›] micro-steppers + [More] toggle
  *       Row B (y = 390..432): Crisp AA scrubber (RTL-mirrored in manga mode!)
  *         - Dragging previews page/pct ONLY (zero disk reads or progress writes!)
  *         - Releasing commits jump; dragging upward past bar top cancels cleanly!
  *
- * Layer 2 (Expanded drawer when user taps "更多", y = 300..432 — compact 132 px):
+ * Layer 2 (Expanded drawer when user taps "More", y = 300..432 — compact 132 px):
  *   - 4 quick display/reading toggles:
- *       Comic: 日漫/国漫, 放大/还原, 横屏/竖屏, 设置
- *       TXT:   字号+,     日间/夜间, 主题,      设置
+ *       Comic: R to L/L to R, Zoom/Fit, Wide/Tall, Setup
+ *       TXT:   Text +, Day/Night, Theme, Setup
  *   - Scrubber remains anchored at the bottom for consistent muscle memory.
  */
 #ifndef RN_HUD_H
@@ -178,8 +178,8 @@ static inline void rn_hud_draw(uint32_t *fb, const rn_hud_state_t *st, const rn_
     rn_gfx_rect_alpha(fb, 0, 0, RN_SCREEN_W, RN_HUD_L1_TOP_H, hbg, 242);
     rn_gfx_rect(fb, 0, RN_HUD_L1_TOP_H, RN_SCREEN_W, 1, hbdr);
 
-    rn_text_draw_centered(fb, 6, 0, 64, RN_HUD_L1_TOP_H, "‹ 返回", RN_FONT_MD, false, hink);
-    const char *title = (m->title && m->title[0]) ? m->title : "阅读";
+    rn_text_draw_centered(fb, 6, 0, 64, RN_HUD_L1_TOP_H, "‹ Back", RN_FONT_MD, false, hink);
+    const char *title = (m->title && m->title[0]) ? m->title : "Reading";
     rn_text_draw_centered(fb, 70, 0, 70, RN_HUD_L1_TOP_H, title, RN_FONT_MD, true, hink);
 
     /* One-tap bookmark ribbon pill (x = 144..174) */
@@ -190,7 +190,7 @@ static inline void rn_hud_draw(uint32_t *fb, const rn_hud_state_t *st, const rn_
     rn_gfx_bookmark_icon(fb, 154, 15, 11, 14, m->bookmarked, bm_fg);
 
     rn_gfx_rrect(fb, 180, 8, 50, 28, 7, hcard, 1, hbdr);
-    rn_text_draw_centered(fb, 180, 8, 50, 28, m->is_flat_comic ? "书签" : "目录", RN_FONT_MD, true, hink);
+    rn_text_draw_centered(fb, 180, 8, 50, 28, m->is_flat_comic ? "Marks" : "Index", RN_FONT_MD, true, hink);
 
     /* ---- Bottom Panel (Layer 1: 76 px, Layer 2: 132 px) ---- */
     const int bot_h = st->expanded ? RN_HUD_L2_BOT_H : RN_HUD_L1_BOT_H;
@@ -206,18 +206,18 @@ static inline void rn_hud_draw(uint32_t *fb, const rn_hud_state_t *st, const rn_
         const char *btns[4];
         bool active[4] = { false, false, false, false };
         if (m->is_comic) {
-            btns[0] = m->rtl ? "日漫" : "国漫";
-            btns[1] = m->zoomed ? "还原" : "放大";
-            btns[2] = m->landscape ? "竖屏" : "横屏";
-            btns[3] = "设置";
+            btns[0] = m->rtl ? "R to L" : "L to R";
+            btns[1] = m->zoomed ? "Fit" : "Zoom";
+            btns[2] = m->landscape ? "Tall" : "Wide";
+            btns[3] = "Setup";
             active[0] = m->rtl;
             active[1] = m->zoomed;
             active[2] = m->landscape;
         } else {
-            btns[0] = "字号+";
-            btns[1] = m->night ? "日间" : "夜间";
-            btns[2] = "主题";
-            btns[3] = "设置";
+            btns[0] = "Text +";
+            btns[1] = m->night ? "Day" : "Night";
+            btns[2] = "Theme";
+            btns[3] = "Setup";
             active[1] = m->night;
         }
         for (int i = 0; i < 4; i++) {
@@ -233,7 +233,7 @@ static inline void rn_hud_draw(uint32_t *fb, const rn_hud_state_t *st, const rn_
         rn_gfx_rect(fb, 14, l1_y - 2, RN_SCREEN_W - 28, 1, hbdr);
     }
 
-    /* ---- Anchored Layer 1 Strip (y = 356..432): [‹] Page [›] + [更多] + Scrubber ---- */
+    /* ---- Anchored Layer 1 Strip (y = 356..432): [‹] Page [›] + [More] + Scrubber ---- */
     int pct = rn_hud_clamp(m->pct, 0, 100);
     const int row_y = l1_y + 4;
 
@@ -245,7 +245,7 @@ static inline void rn_hud_draw(uint32_t *fb, const rn_hud_state_t *st, const rn_
 
     char pinfo[32];
     if (st->scrubber_drag && st->scrubber_cancel) {
-        strcpy(pinfo, "松手取消");
+        strcpy(pinfo, "Let go: cancel");
     } else if (m->is_comic) {
         rn_hud_fmt_uint(pinfo, (uint32_t)(m->cur_page + 1));
         strcat(pinfo, " / ");
@@ -257,10 +257,10 @@ static inline void rn_hud_draw(uint32_t *fb, const rn_hud_state_t *st, const rn_
     rn_text_draw_centered(fb, 40, row_y, 88, 28, pinfo, RN_FONT_MD, true,
                           (st->scrubber_drag && st->scrubber_cancel) ? p->accent : hink);
 
-    /* Expand / Collapse pill button ("更多" / "收起") */
+    /* Expand / Collapse pill button ("More" / "Less") */
     rn_gfx_rrect(fb, 168, row_y, 62, 28, 7, st->expanded ? p->accent : hcard, 1,
                  st->expanded ? p->accent : hbdr);
-    rn_text_draw_centered(fb, 168, row_y, 62, 28, st->expanded ? "收起" : "更多",
+    rn_text_draw_centered(fb, 168, row_y, 62, 28, st->expanded ? "Less" : "More",
                           RN_FONT_MD, true, st->expanded ? p->accent_ink : hink);
 
     /* Crisp Scrubber + 4x AA iOS Knob (RTL-mirrored in manga mode!) */
@@ -319,7 +319,7 @@ static inline rn_hud_action_t rn_hud_handle_tap(rn_hud_state_t *st, const rn_hud
         }
     }
 
-    /* Anchored Layer 1 strip: [‹] / [›] micro-steppers & [更多] toggle vs Scrubber tap */
+    /* Anchored Layer 1 strip: [‹] / [›] micro-steppers & [More] toggle vs Scrubber tap */
     if (y < RN_HUD_SCRUB_HIT_Y0) {
         if (x < 44) return mirror ? RN_HUD_ACT_STEP_NEXT : RN_HUD_ACT_STEP_PREV;
         if (x >= 122 && x < 162) return mirror ? RN_HUD_ACT_STEP_PREV : RN_HUD_ACT_STEP_NEXT;

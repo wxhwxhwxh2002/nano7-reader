@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Folio 7 Studio — iPod nano 7 跨平台导书与 RNC1 加速工作台</title>
+  <title>Folio 7 Studio — iPod nano 7 book importer and RNC1 speed-up workbench</title>
   <style>
     :root {
       --bg: #f6f6f3; --card: #ffffff; --border: #e2e2dc;
@@ -93,34 +93,34 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Folio 7 Studio <span class="pill">RNC1 · 4× 高清</span> <span class="pill ok">Mac & Windows 免安装</span></h1>
+      <h1>Folio 7 Studio <span class="pill">RNC1 · 4× HD</span> <span class="pill ok">Mac & Windows, no install</span></h1>
       <div class="sub">
-        在电脑上将漫画和电子书整理到 <code>/Books</code> · 支持 <strong>TXT / EPUB / CBZ / 多话漫画夹 / PDF</strong>，可选导出 <code>.rn1/*.fit</code> + <code>.zoom</code> 加速层（Lanczos-3 缩放 · 黑白 G4 / 彩页 RGB565）
+        Organize comics and ebooks on your computer into <code>/Books</code> · Supports <strong>TXT / EPUB / CBZ / multi-chapter comic folders / PDF</strong>, with optional <code>.rn1/*.fit</code> + <code>.zoom</code> speed-up layers (Lanczos-3 scaling · G4 for B&W / RGB565 for color)
       </div>
     </div>
     <div class="row">
-      <button id="btn-pick-ipod" class="btn ok">选择电脑文件夹或 iPod 的 Books</button>
-      <span id="ipod-status" class="pill">未连接目标目录</span>
+      <button id="btn-pick-ipod" class="btn ok">Choose a computer folder or the iPod's Books</button>
+      <span id="ipod-status" class="pill">No target folder connected</span>
     </div>
   </header>
 
   <div class="notice">
-    首次导书建议先选电脑上的空文件夹。确认清单后，将生成的 <code>Books/作品名</code> 复制进 iPod 的 <code>Books</code>。PDF 使用随附的本地组件，请完整解压后打开本页。
+    For your first import, choose an empty folder on your computer. After confirming the list, copy the generated <code>Books/Title</code> into the iPod's <code>Books</code>. PDF uses the bundled local component, so extract everything before opening this page.
   </div>
 
   <div class="grid">
     <div>
       <!-- Step 1: Drop files -->
       <div class="card">
-        <h2>1. 添加书目或漫画 <span style="font-size:12px;color:var(--muted);font-weight:400;">一本漫画选一个作品文件夹，各话放在它的下一层；已有 CBZ 则直接选择文件。</span></h2>
+        <h2>1. Add books or comics <span style="font-size:12px;color:var(--muted);font-weight:400;">Choose one folder per comic, with chapters one level below; select CBZ files directly.</span></h2>
         <div id="dropzone" class="dropzone">
-          <div style="font-size:15px;font-weight:600;">把 CBZ、PDF 或电子书拖到这里；漫画文件夹请用下方按钮</div>
+          <div style="font-size:15px;font-weight:600;">Drop CBZ, PDF or ebooks here; use the button below for comic folders</div>
           <div style="font-size:12.5px;color:var(--muted);margin:6px 0 14px;">
-            支持 <b>.txt</b>、<b>.epub</b>（分章 UTF-8 + 封面）、<b>.cbz / .zip</b>（保留多话子目录）、<b>漫画/分章小说文件夹</b>、以及 <b>.pdf</b>
+            Supports <b>.txt</b>, <b>.epub</b> (split UTF-8 chapters + cover), <b>.cbz / .zip</b> (keeps chapter subfolders), <b>comic or chaptered novel folders</b>, and <b>.pdf</b>
           </div>
           <div class="row" style="justify-content:center;">
-            <button id="btn-add-files" class="btn">📄 选择文件 (TXT / EPUB / CBZ / PDF)</button>
-            <button id="btn-add-folder" class="btn">📁 选择作品文件夹（支持多话目录）</button>
+            <button id="btn-add-files" class="btn">📄 Choose files (TXT / EPUB / CBZ / PDF)</button>
+            <button id="btn-add-folder" class="btn">📁 Choose a title folder (chapters supported)</button>
           </div>
           <input id="file-input" type="file" multiple accept=".txt,.epub,.pdf,.cbz,.zip" hidden />
           <input id="dir-input" type="file" webkitdirectory multiple hidden />
@@ -130,77 +130,77 @@
 
       <!-- Step 2: RNC1 & Optimization Options -->
       <div class="card">
-        <h2>2. 选择阅读画质</h2>
-        <p>普通漫画保留默认选项即可。小字密集的黑白漫画可加选 4×；确认清单会列出各层占用的空间。</p>
+        <h2>2. Choose image quality</h2>
+        <p>Defaults suit most comics. For B&W comics with dense small text, add 4×; the confirmation list shows the space each layer uses.</p>
         <div class="opt-grid">
           <label class="opt">
             <input type="checkbox" id="opt-rnc-fit" checked />
-            <span>生成整页加速 <code>.rn1/*.fit</code> (240×432)</span>
+            <span>Full-page speed-up <code>.rn1/*.fit</code> (240×432)</span>
           </label>
           <label class="opt">
             <input type="checkbox" id="opt-rnc-zoom" checked />
-            <span>生成高清放大 <code>.rn1/*.zoom</code> (720×1080)</span>
+            <span>HD zoom layer <code>.rn1/*.zoom</code> (720×1080)</span>
           </label>
           <label class="opt">
             <input type="checkbox" id="opt-rnc-zoom4" />
-            <span>密字高清 4×（960×1440，G4；自动模式保留彩页原色）</span>
+            <span>Dense-text HD 4× (960×1440, G4; Auto keeps color pages in color)</span>
           </label>
           <label class="opt">
-            <span>加速层色彩</span>
+            <span>Layer color</span>
             <select id="opt-rnc-codec">
-              <option value="auto" selected>自动（黑白 G4 / 彩页 RGB565）</option>
-              <option value="g4">强制 4-bit 灰度 G4（最省空间）</option>
-              <option value="rgb565">强制 RGB565 全彩</option>
+              <option value="auto" selected>Auto (B&W G4 / color RGB565)</option>
+              <option value="g4">Force 4-bit grayscale G4 (smallest)</option>
+              <option value="rgb565">Force RGB565 color</option>
             </select>
           </label>
           <label class="opt">
-            <span>原图写入方式</span>
+            <span>Original images</span>
             <select id="opt-src-mode">
-              <option value="keep" selected>保留原图字节（推荐 · 零重压损）</option>
-              <option value="reencode">瘦身重压 Baseline JPG (720px)</option>
+              <option value="keep" selected>Keep original bytes (recommended, no quality loss)</option>
+              <option value="reencode">Shrink to Baseline JPG (720px)</option>
             </select>
           </label>
           <label class="opt">
             <input type="checkbox" id="opt-trim" />
-            <span>智能裁白边（仅裁白边/PDF/双页切分时重编原图）</span>
+            <span>Trim white margins (re-encodes only for trimming, PDF or spread splitting)</span>
           </label>
           <label class="opt">
             <input type="checkbox" id="opt-split" />
-            <span>宽图双页自动切分（日漫右→左）</span>
+            <span>Split wide spreads (manga, right to left)</span>
           </label>
         </div>
 
         <div class="row" style="margin-top:16px;justify-content:space-between;">
-          <div style="font-size:12px;color:var(--muted);" id="est-summary">等待添加书目…</div>
+          <div style="font-size:12px;color:var(--muted);" id="est-summary">Waiting for books…</div>
           <div class="row">
-            <button id="btn-clear" class="btn">清空队列</button>
-            <button id="btn-plan" class="btn primary" disabled>🔍 预检冲突并生成写入清单</button>
+            <button id="btn-clear" class="btn">Clear queue</button>
+            <button id="btn-plan" class="btn primary" disabled>🔍 Check conflicts and list changes</button>
           </div>
         </div>
 
         <!-- Pre-write diff & confirmation panel (zero silent overwrites!) -->
         <div id="plan-box" class="plan-box">
-          <div style="font-weight:700;font-size:13.5px;" id="plan-title">写入前确认清单</div>
+          <div style="font-weight:700;font-size:13.5px;" id="plan-title">Review before writing</div>
           <div id="plan-list" class="plan-list"></div>
           <div class="row" style="justify-content:flex-end;margin-top:10px;">
-            <button id="btn-cancel-plan" class="btn">取消</button>
-            <button id="btn-confirm-export" class="btn primary">✅ 确认写入 /Books</button>
+            <button id="btn-cancel-plan" class="btn">Cancel</button>
+            <button id="btn-confirm-export" class="btn primary">✅ Write to /Books</button>
           </div>
         </div>
 
         <div class="prog-bar"><div id="prog-fill" class="prog-fill"></div></div>
-        <div id="log" class="log">就绪。提示：请使用 Chrome 或 Edge 打开本页面以直接读写挂载的 iPod 磁盘。</div>
+        <div id="log" class="log">Ready. Open this page in Chrome or Edge to read and write the mounted iPod directly.</div>
       </div>
     </div>
 
     <!-- Live 240x432 Nano 7 Preview -->
     <div class="card" style="text-align:center;">
-      <h2 style="justify-content:center;">Nano 7 实屏预览 (240×432)</h2>
+      <h2 style="justify-content:center;">Nano 7 screen preview (240×432)</h2>
       <div class="nano-bezel">
         <canvas id="preview-canvas" width="240" height="432"></canvas>
       </div>
       <div id="preview-caption" style="font-size:12px;color:var(--muted);margin-top:10px;">
-        添加任意漫画 / TXT / EPUB / CBZ / PDF 即可预览 Lanczos-3 整页效果
+        Add a comic / TXT / EPUB / CBZ / PDF to preview the Lanczos-3 full page
       </div>
     </div>
   </div>
@@ -307,20 +307,20 @@ const RNStudioCore = (() => {
       const rel = entry.relPath.normalize('NFC');
       const segs = rel.split('/');
       if (!rel || rel.startsWith('/') || segs.some(s => !s || s === '.' || s === '..')) {
-        errors.push(`非法相对路径: ${rel}`);
+        errors.push(`Invalid relative path: ${rel}`);
         continue;
       }
       const baseDir = segs.slice(0, -1).join('/');
       const leaf = segs[segs.length - 1];
       if (UTF8_ENC.encode('/Books/' + rel).length > MAX_PATH_BYTES) {
-        errors.push(`路径超出设备最大长度 (${MAX_PATH_BYTES}B): /Books/${rel}`);
+        errors.push(`Path exceeds the device limit (${MAX_PATH_BYTES}B): /Books/${rel}`);
       }
       const dirKey = baseDir.toLowerCase();
       if (!seenByDir.has(dirKey)) seenByDir.set(dirKey, new Map());
       const m = seenByDir.get(dirKey);
       const folded = leaf.normalize('NFC').replace(/[A-Z]/g, c => c.toLowerCase());
       if (m.has(folded)) {
-        errors.push(`同目录重名冲突（大小写/NFC/截断后相同）: "${m.get(folded)}" 与 "${rel}"`);
+        errors.push(`Name clash (same after case/NFC/truncation): "${m.get(folded)}" and "${rel}"`);
       } else {
         m.set(folded, rel);
       }
@@ -469,7 +469,7 @@ const RNStudioCore = (() => {
 
     const dims = [[240, 432], [720, 1080], [960, 1440]][layerIdx];
     if (!dims || dims[0] !== w || dims[1] !== h || layerRGB.length !== w * h * 3 ||
-        (layerIdx === 2 && codec !== 1)) throw new Error('RNC1 层尺寸或颜色格式错误');
+        (layerIdx === 2 && codec !== 1)) throw new Error('Wrong RNC1 layer size or color format');
     let payload;
     if (codec === 1) {
       // G4: 2 pixels per byte, high nibble = left pixel, floor((L + 8) / 17)
@@ -561,7 +561,7 @@ async function readZipEntries(arrayBuffer) {
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i--) {
     if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   }
-  if (eocd < 0) throw new Error('无效的 ZIP/EPUB/CBZ 文件');
+  if (eocd < 0) throw new Error('Invalid ZIP/EPUB/CBZ file');
   const count = dv.getUint16(eocd + 10, true);
   let ptr = dv.getUint32(eocd + 16, true);
   const entries = [];
@@ -586,7 +586,7 @@ async function readZipEntries(arrayBuffer) {
         const slice = bytes.subarray(dataStart, dataStart + compSz);
         if (method === 0) return new Uint8Array(slice);
         if (method === 8) return await inflateRaw(slice);
-        throw new Error('不支持的 ZIP 压缩方式: ' + method);
+        throw new Error('Unsupported ZIP compression: ' + method);
       }
     });
   }
@@ -736,7 +736,7 @@ async function parseEpub(file) {
     const found = entries.find(e => e.name.toLowerCase().endsWith('.opf'));
     if (found) opfPath = found.name;
   }
-  if (!opfPath || !byName.has(opfPath)) throw new Error('EPUB 缺少 OPF 清单');
+  if (!opfPath || !byName.has(opfPath)) throw new Error('EPUB has no OPF manifest');
   const opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
   const opfDoc = new DOMParser().parseFromString(dec.decode(await byName.get(opfPath).readBytes()), 'application/xml');
 
@@ -767,7 +767,7 @@ async function parseEpub(file) {
     chapters.push({ name: fname, text: txt });
     ci++;
   }
-  if (!chapters.length) throw new Error(title + ' 没有可导出的文字章节。');
+  if (!chapters.length) throw new Error(title + ' has no text chapters to export.');
   let coverBytes = null;
   if (coverHref && byName.has(coverHref)) {
     coverBytes = await byName.get(coverHref).readBytes();
@@ -797,7 +797,7 @@ async function ensurePdfJs() {
       return window.pdfjsLib;
     })().catch(() => {
       pdfjsReady = null;
-      throw new Error('缺少本地 PDF 组件，请完整解压 Reader Studio，并保留同目录的 pdfjs 文件夹。');
+      throw new Error('PDF component missing. Extract all of Reader Studio and keep the pdfjs folder beside it.');
     });
   }
   return pdfjsReady;
@@ -853,8 +853,8 @@ function drawPreviewText(title, text) {
     if (y > 406) break;
   }
   ctx.fillStyle = '#7e7568'; ctx.font = '10px monospace';
-  ctx.fillText('TXT 原生矢量排版预览', 14, 422);
-  $('preview-caption').textContent = `预览：${title}（Nano 机内原生字体实时排版）`;
+  ctx.fillText('TXT native layout preview', 14, 422);
+  $('preview-caption').textContent = `Preview: ${title} (laid out live with the nano's native font)`;
 }
 
 function hidePlan() {
@@ -871,17 +871,17 @@ function renderQueue() {
         <div style="font-weight:600;">${item.edition || item.name} <span class="pill">${item.kind.toUpperCase()}</span></div>
         <div style="font-size:11.5px;color:var(--muted);">${item.detail}</div>
       </div>
-      ${item.kind === 'epub' ? '<button class="btn" onclick="nameEdition(' + idx + ')">设置导出书名</button>' : ''}
-      <button class="btn" onclick="removeItem(${idx})" style="padding:4px 9px;font-size:12px;">移除</button>
+      ${item.kind === 'epub' ? '<button class="btn" onclick="nameEdition(' + idx + ')">Set export title</button>' : ''}
+      <button class="btn" onclick="removeItem(${idx})" style="padding:4px 9px;font-size:12px;">Remove</button>
     </div>
   `).join('');
-  $('est-summary').textContent = queue.length ? `已排队 ${queue.length} 项任务` : '等待添加书目…';
+  $('est-summary').textContent = queue.length ? `${queue.length} item(s) queued` : 'Waiting for books…';
   $('btn-plan').disabled = !(queue.length && targetRootHandle);
 }
 
 window.nameEdition = idx => {
   const item = queue[idx];
-  const title = prompt('导出到 Books 下的作品名。另存新版可保留旧版书签；留空则使用 EPUB 内的书名。', item.edition || '');
+  const title = prompt('Title to use under Books. A new name keeps the old edition\'s bookmarks; blank uses the EPUB title.', item.edition || '');
   if (title === null) return;
   item.edition = title.trim() ? RNStudioCore.sanitizeSegment(title) : '';
   renderQueue();
@@ -907,7 +907,7 @@ async function addFiles(fileList) {
 
   const hasRel = files.some(f => f.webkitRelativePath && f.webkitRelativePath.includes('/'));
   if (!hasRel && files.some(f => /\.(jpe?g|png|webp)$/i.test(f.name)))
-    log('图片请放入作品文件夹，再点「选择作品文件夹」添加整本漫画。');
+    log('Put images in a folder, then use "Choose a title folder" to add the whole comic.');
   if (hasRel) {
     const imgs = files.filter(f => /\.(jpe?g|png|webp)$/i.test(f.name) && !f.webkitRelativePath.includes('__MACOSX') && !f.webkitRelativePath.includes('/.rn1/'));
     const txts = files.filter(f => /\.txt$/i.test(f.name) && !f.webkitRelativePath.includes('__MACOSX'));
@@ -917,14 +917,14 @@ async function addFiles(fileList) {
       const chaps = new Set(imgs.map(f => f.webkitRelativePath.split('/').slice(1, -1).join('/')));
       queue.push({
         kind: 'folder', name: rootName, files: imgs,
-        detail: `${imgs.length} 张图片 · ${Math.max(1, chaps.size)} 个图片目录`
+        detail: `${imgs.length} images · ${Math.max(1, chaps.size)} image folder(s)`
       });
-      log(`+ 添加漫画文件夹: ${rootName} (${imgs.length} 张图)`);
+      log(`+ Added comic folder: ${rootName} (${imgs.length} images)`);
       try {
         const c = await blobToOrientedCanvas(imgs[0]);
         const rgba = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data;
         const fit = RNStudioCore.renderLayerRGB(rgba, c.width, c.height, 240, 432);
-        drawPreviewRGB(fit.rgb, 240, 432, `Lanczos-3 整页预览：${rootName} (${c.width}×${c.height})`);
+        drawPreviewRGB(fit.rgb, 240, 432, `Lanczos-3 full-page preview: ${rootName} (${c.width}×${c.height})`);
       } catch {}
       renderQueue();
       return;
@@ -933,9 +933,9 @@ async function addFiles(fileList) {
       txts.sort((a, b) => natCmp(a.webkitRelativePath, b.webkitRelativePath));
       queue.push({
         kind: 'txtdir', name: rootName, files: txts,
-        detail: `${txts.length} 个分章 TXT · 统一转 UTF-8 NFC`
+        detail: `${txts.length} TXT chapters · converted to UTF-8 NFC`
       });
-      log(`+ 添加分章小说文件夹: ${rootName} (${txts.length} 章)`);
+      log(`+ Added novel folder: ${rootName} (${txts.length} chapters)`);
       try {
         drawPreviewText(rootName, decodeSmartText(await txts[0].arrayBuffer()));
       } catch {}
@@ -955,13 +955,13 @@ async function addFiles(fileList) {
       drawPreviewText(stem, decodeSmartText(await f.arrayBuffer()));
     } else if (ext === 'epub') {
       const stem = RNStudioCore.sanitizeSegment(f.name.replace(/\.epub$/i, ''), 'Epub');
-      queue.push({ kind: 'epub', name: stem, file: f, detail: `${(f.size/1024).toFixed(1)} KB · 分章 UTF-8 TXT + 封面` });
+      queue.push({ kind: 'epub', name: stem, file: f, detail: `${(f.size/1024).toFixed(1)} KB · split UTF-8 TXT + cover` });
     } else if (ext === 'cbz' || ext === 'zip') {
       const stem = RNStudioCore.sanitizeSegment(f.name.replace(/\.(cbz|zip)$/i, ''), 'Comic');
-      queue.push({ kind: 'cbz', name: stem, file: f, detail: `${(f.size/1024/1024).toFixed(2)} MB · 保留多话子目录 + 可选 .rn1 加速层` });
+      queue.push({ kind: 'cbz', name: stem, file: f, detail: `${(f.size/1024/1024).toFixed(2)} MB · keeps chapter folders + optional .rn1 layers` });
     } else if (ext === 'pdf') {
       const stem = RNStudioCore.sanitizeSegment(f.name.replace(/\.pdf$/i, ''), 'Doc');
-      queue.push({ kind: 'pdf', name: stem, file: f, detail: `${(f.size/1024/1024).toFixed(2)} MB · 逐页转为漫画，可离线导出` });
+      queue.push({ kind: 'pdf', name: stem, file: f, detail: `${(f.size/1024/1024).toFixed(2)} MB · converted page by page to a comic, works offline` });
     }
   }
   renderQueue();
@@ -1053,13 +1053,13 @@ async function buildExportPlan(root = targetRootHandle, items = queue.slice(), o
           for await (const [name, handle] of previous.entries()) {
             if (handle.kind !== 'file' || !/\.txt$/i.test(name)) continue;
             if (!chapters.has(name)) {
-              bookmarkWarnings.push(`《${title}》旧章 ${name} 将留在原目录，新版目录可能出现重复章节。`);
+              bookmarkWarnings.push(`"${title}": old chapter ${name} stays in place, so chapters may appear twice.`);
               break;
             }
             const before = new Uint8Array(await (await handle.getFile()).arrayBuffer());
             const after = new TextEncoder().encode(chapters.get(name));
             if (before.length !== after.length || !before.every((v,i) => v === after[i])) {
-              bookmarkWarnings.push(`《${title}》的 ${name} 正文有变，按字节记录的书签可能移位。`);
+              bookmarkWarnings.push(`"${title}": ${name} has changed; byte-based bookmarks may shift.`);
               break;
             }
           }
@@ -1091,7 +1091,7 @@ async function buildExportPlan(root = targetRootHandle, items = queue.slice(), o
       const folder = item.kind === 'folder';
       const entries = folder ? item.files : (await readZipEntries(await item.file.arrayBuffer()))
         .filter(e => /\.(jpe?g|png|webp)$/i.test(e.name)).sort((a,b) => natCmp(a.name,b.name));
-      if (!entries.length) throw new Error(item.name + ' 中没有可导入的 JPG、PNG 或 WebP 页面。');
+      if (!entries.length) throw new Error(item.name + ' has no JPG, PNG or WebP pages to import.');
       const paths = folder ? entries.map(f => f.webkitRelativePath.split('/').slice(1).join('/'))
         : stripCommonTopDir(entries.map(e => e.name), item.name);
       for (let i = 0; i < entries.length; i++) {
@@ -1111,11 +1111,11 @@ async function buildExportPlan(root = targetRootHandle, items = queue.slice(), o
   for (const f of files) {
     const parts = f.relPath.split('/');
     if (parts.slice(0,-1).some((_, i) => destinations.has(folded(parts.slice(0,i+1).join('/')))))
-      errors.push('文件与目录同名：' + f.relPath);
+      errors.push('File and folder share a name: ' + f.relPath);
     try { f.before = await existingFile(books, f.relPath); }
     catch (err) {
       if (err.name !== 'TypeMismatchError') throw err;
-      errors.push('目标位置的文件与目录同名，请调整作品或章节名称：' + f.relPath);
+      errors.push('A file and folder clash at the target; rename the title or chapter: ' + f.relPath);
       continue;
     }
     (f.before ? overwrites : creates).push(f.relPath);
@@ -1131,7 +1131,7 @@ async function buildExportPlan(root = targetRootHandle, items = queue.slice(), o
 async function stillMatches(dir, path, before) {
   const actual = await existingFile(dir,path);
   if ((!actual !== !before) || (actual && (actual.lastModified !== before.lastModified || actual.size !== before.size)))
-    throw new Error('目标已发生变化，请重新预检：' + path);
+    throw new Error('The target changed; run the check again: ' + path);
 }
 
 async function commitPlan(plan) {
@@ -1149,7 +1149,7 @@ async function commitPlan(plan) {
     const written = new Uint8Array(await (await handle.getFile()).arrayBuffer());
     const expected = new Uint8Array(await f.blob.arrayBuffer());
     if (written.length !== expected.length || !written.every((v,k) => v === expected[k]))
-      throw new Error('写后校验失败：' + f.relPath);
+      throw new Error('Verification after writing failed: ' + f.relPath);
     $('prog-fill').style.width = Math.round(100*(i+1)/plan.files.length) + '%';
   }
   for (const st of plan.staleSidecars) {
@@ -1162,17 +1162,17 @@ async function commitPlan(plan) {
 
 $('btn-pick-ipod').onclick = async () => {
   if (!window.showDirectoryPicker) {
-    alert('当前浏览器不支持 File System Access API，请使用 Chrome 或 Edge 打开本工具！');
+    alert('This browser lacks the File System Access API. Please use Chrome or Edge.');
     return;
   }
   try {
     targetRootHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
-    $('ipod-status').textContent = `已连接：${targetRootHandle.name}`;
+    $('ipod-status').textContent = `Connected: ${targetRootHandle.name}`;
     $('ipod-status').className = 'pill ok';
-    log(`🔌 已授权目录：${targetRootHandle.name}（将先预检冲突并经确认后再写入 /Books/）`);
+    log(`🔌 Folder authorized: ${targetRootHandle.name} (conflicts are checked and confirmed before writing to /Books/)`);
     renderQueue();
   } catch (e) {
-    if (e.name !== 'AbortError') log('连接取消或失败: ' + e.message);
+    if (e.name !== 'AbortError') log('Connection cancelled or failed: ' + e.message);
   }
 };
 
@@ -1196,41 +1196,41 @@ $('btn-plan').onclick = async () => {
   document.querySelector('.wrap').inert = true;
   $('btn-plan').disabled = true;
   try {
-    log('\n🔍 正在预检路径合法性、大小写/NFC 重名、覆盖文件与过期 .rn1 加速层…');
+    log('\n🔍 Checking paths, case/NFC clashes, overwrites and stale .rn1 layers…');
     pendingPlan = await buildExportPlan(targetRootHandle, queue.slice(), studioOptions(), (title, current, total) => {
-      $('est-summary').textContent = `准备《${title}》 第 ${current} / ${total} 页`;
+      $('est-summary').textContent = `Preparing "${title}": page ${current} / ${total}`;
     });
-    $('est-summary').textContent = `清单已生成，共 ${pendingPlan.files.length} 个文件`;
+    $('est-summary').textContent = `List ready: ${pendingPlan.files.length} files`;
     const mib = n => (n / 1048576).toFixed(1) + ' MiB';
     const total = pendingPlan.files.reduce((n,f) => n + f.blob.size, 0);
     const layers = pendingPlan.files.filter(f => f.relPath.includes('/.rn1/')).reduce((n,f) => n + f.blob.size, 0);
     const replaced = pendingPlan.files.reduce((n,f) => n + (f.before?.size || 0), 0);
     const removed = pendingPlan.staleSidecars.reduce((n,f) => n + f.before.size, 0);
-    const lines = [`书页与正文 ${mib(total-layers)}　加速文件 ${mib(layers)}`,
-      `本次写入 ${mib(total)}　完成后净变化 ${mib(total-replaced-removed)}（按文件大小）`];
+    const lines = [`Pages and text ${mib(total-layers)}　speed-up files ${mib(layers)}`,
+      `Writing ${mib(total)}　net change ${mib(total-replaced-removed)} (by file size)`];
     if (pendingPlan.bookmarkWarnings.length) {
-      lines.push(...pendingPlan.bookmarkWarnings, '如需保留旧版，请取消并点「设置导出书名」，将新版另存为一本书。');
+      lines.push(...pendingPlan.bookmarkWarnings, 'To keep the old edition, cancel and use "Set export title" to save this as a new book.');
     }
     if (pendingPlan.errors.length) {
-      lines.push(`❌ 发现 ${pendingPlan.errors.length} 个阻塞冲突（已禁止写入，请重命名后重试）：`);
+      lines.push(`❌ ${pendingPlan.errors.length} blocking conflict(s). Nothing will be written; rename and retry:`);
       pendingPlan.errors.slice(0, 20).forEach(e => lines.push('  • ' + e));
     }
-    lines.push(`🆕 新建文件：${pendingPlan.creates.length} 个`);
+    lines.push(`🆕 New files: ${pendingPlan.creates.length}`);
     pendingPlan.creates.forEach(p => lines.push('  + /Books/' + p));
-    lines.push(`♻️ 将替换的已有文件：${pendingPlan.overwrites.length} 个`);
+    lines.push(`♻️ Files to replace: ${pendingPlan.overwrites.length}`);
     pendingPlan.overwrites.forEach(p => lines.push('  ! /Books/' + p));
-    lines.push(`🧹 将清理的过期 .rn1 加速层：${pendingPlan.staleSidecars.length} 个`);
+    lines.push(`🧹 Stale .rn1 layers to remove: ${pendingPlan.staleSidecars.length}`);
     pendingPlan.staleSidecars.forEach(s => lines.push(`  - /Books/${s.path}`));
 
     $('plan-title').textContent = pendingPlan.errors.length
-      ? '❌ 预检未通过（存在命名或路径冲突）'
-      : `📋 写入前确认：新建 ${pendingPlan.creates.length} / 替换 ${pendingPlan.overwrites.length} / 清理过期层 ${pendingPlan.staleSidecars.length}`;
+      ? '❌ Check failed (name or path conflicts)'
+      : `📋 Review: new ${pendingPlan.creates.length} / replace ${pendingPlan.overwrites.length} / remove stale ${pendingPlan.staleSidecars.length}`;
     $('plan-list').textContent = lines.join('\n');
     $('btn-confirm-export').disabled = pendingPlan.errors.length > 0;
     $('plan-box').classList.add('show');
   } catch (err) {
-    $('est-summary').textContent = '预检未完成';
-    log('❌ 预检失败：' + err.message);
+    $('est-summary').textContent = 'Check not finished';
+    log('❌ Check failed: ' + err.message);
   } finally {
     document.querySelector('.wrap').inert = false;
     $('btn-plan').disabled = false;
@@ -1246,9 +1246,9 @@ $('btn-confirm-export').onclick = async () => {
 
   try {
     await commitPlan(plan);
-    log('\n🎉 导出全部完成，文件已读回校验。');
+    log('\n🎉 Export complete; files read back and verified.');
   } catch (err) {
-    log('❌ 导出出错：' + err.message);
+    log('❌ Export error: ' + err.message);
   } finally {
     document.querySelector('.wrap').inert = false;
     $('btn-plan').disabled = false;

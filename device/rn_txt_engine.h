@@ -435,7 +435,7 @@ static bool rn_txt_layout_tail(rn_txt_doc_t *doc, int sz_idx, int max_w, int max
         doc->cur_off = doc->bom_off;
         doc->next_off = doc->file_size;
         doc->line_count = 1;
-        strcpy(doc->lines[0], "(空白章节)");
+        strcpy(doc->lines[0], "(Empty chapter)");
         return true;
     }
     return ok;
