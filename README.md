@@ -10,7 +10,7 @@ RC2 adds on-device library management. To free space, tap "Edit" on the shelf to
 
 ## First use
 
-The published release package is in Chinese; for the English interface, build from source. The device side was tested on a **2015 iPod nano 7, 1.1.2 (39A10023), NanoApps 1.0.1 / ABI 2**. The English text has not been tested on a device.
+The published upstream release package is in Chinese; for the English `Reader Next.nanoapp` bundle, see the [fork pre-release](https://github.com/Pavel-4n/nano7-reader-English/releases) or build from source. Upstream device testing covered a **2015 iPod nano 7, 1.1.2 (39A10023), NanoApps 1.0.1 / ABI 2**; this English build has also been verified on a **2012 iPod nano 7**.
 
 - [Install it yourself, import a first book, and roll back](docs/install-and-use.md)
 - [Have a local agent install it (includes a task you can copy)](docs/assistant-guide.md)
