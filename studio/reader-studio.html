@@ -93,36 +93,36 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Folio 7 Studio <span class="pill">RNC1 · 4× 高清</span> <span class="pill ok">Mac & Windows 免安装</span></h1>
+      <h1>Folio 7 Studio <span class="pill">RNC1 · 4× 高清</span> <span class="pill ok">桌面 Chrome / Edge</span></h1>
       <div class="sub">
-        在电脑上将漫画和电子书整理到 <code>/Books</code> · 支持 <strong>TXT / EPUB / CBZ / 多话漫画夹 / PDF</strong>，可选导出 <code>.rn1/*.fit</code> + <code>.zoom</code> 加速层（Lanczos-3 缩放 · 黑白 G4 / 彩页 RGB565）
+        建议选择电脑空文件夹。书籍输出到 <code>Books</code>，TTF / OTF 字体在本机转换到 <code>Fonts</code> · 支持 <strong>TXT / EPUB / CBZ / 多话漫画夹 / PDF</strong>，可选导出 <code>.rn1/*.fit</code> + <code>.zoom</code> 加速层（Lanczos-3 缩放 · 黑白 G4 / 彩页 RGB565）
       </div>
     </div>
     <div class="row">
-      <button id="btn-pick-ipod" class="btn ok">选择电脑文件夹或 iPod 的 Books</button>
+      <button id="btn-pick-ipod" class="btn ok">选择输出文件夹</button>
       <span id="ipod-status" class="pill">未连接目标目录</span>
     </div>
   </header>
 
   <div class="notice">
-    首次导书建议先选电脑上的空文件夹。确认清单后，将生成的 <code>Books/作品名</code> 复制进 iPod 的 <code>Books</code>。PDF 使用随附的本地组件，请完整解压后打开本页。
+    首次使用请先选电脑空文件夹。将整本书连同隐藏的 <code>.img</code> 或 <code>.rn1</code> 复制进 iPod 的 <code>Books</code>。自选字体放入与 Books 同级的 <code>Fonts</code>，最多 16 款。PDF 使用随附的本地组件，请完整解压后打开本页。
   </div>
 
   <div class="grid">
     <div>
       <!-- Step 1: Drop files -->
       <div class="card">
-        <h2>1. 添加书目或漫画 <span style="font-size:12px;color:var(--muted);font-weight:400;">一本漫画选一个作品文件夹，各话放在它的下一层；已有 CBZ 则直接选择文件。</span></h2>
+        <h2>1. 添加书籍或字体 <span style="font-size:12px;color:var(--muted);font-weight:400;">一本漫画选一个作品文件夹，各话放在它的下一层；已有 CBZ 则直接选择文件。</span></h2>
         <div id="dropzone" class="dropzone">
           <div style="font-size:15px;font-weight:600;">把 CBZ、PDF 或电子书拖到这里；漫画文件夹请用下方按钮</div>
           <div style="font-size:12.5px;color:var(--muted);margin:6px 0 14px;">
-            支持 <b>.txt</b>、<b>.epub</b>（分章 UTF-8 + 封面）、<b>.cbz / .zip</b>（保留多话子目录）、<b>漫画/分章小说文件夹</b>、以及 <b>.pdf</b>
+            支持 <b>.txt</b>、<b>.epub</b>（分章 UTF-8 + 封面和可选插图）、<b>.cbz / .zip</b>（保留多话子目录）、<b>漫画/分章小说文件夹</b>、<b>.pdf</b> 和 <b>.ttf / .otf</b>
           </div>
           <div class="row" style="justify-content:center;">
-            <button id="btn-add-files" class="btn">📄 选择文件 (TXT / EPUB / CBZ / PDF)</button>
+            <button id="btn-add-files" class="btn">📄 选择文件 (TXT / EPUB / CBZ / PDF / TTF / OTF)</button>
             <button id="btn-add-folder" class="btn">📁 选择作品文件夹（支持多话目录）</button>
           </div>
-          <input id="file-input" type="file" multiple accept=".txt,.epub,.pdf,.cbz,.zip" hidden />
+          <input id="file-input" type="file" multiple accept=".txt,.epub,.pdf,.cbz,.zip,.ttf,.otf" hidden />
           <input id="dir-input" type="file" webkitdirectory multiple hidden />
         </div>
         <div id="queue-list"></div>
@@ -168,6 +168,10 @@
             <input type="checkbox" id="opt-split" />
             <span>宽图双页自动切分（日漫右→左）</span>
           </label>
+          <label class="opt">
+            <input type="checkbox" id="opt-epub-img" checked />
+            <span>保留 EPUB 正文插图（存入 <code>.img/</code> · 720×1080 支持双击放大）</span>
+          </label>
         </div>
 
         <div class="row" style="margin-top:16px;justify-content:space-between;">
@@ -184,7 +188,7 @@
           <div id="plan-list" class="plan-list"></div>
           <div class="row" style="justify-content:flex-end;margin-top:10px;">
             <button id="btn-cancel-plan" class="btn">取消</button>
-            <button id="btn-confirm-export" class="btn primary">✅ 确认写入 /Books</button>
+            <button id="btn-confirm-export" class="btn primary">✅ 确认写入</button>
           </div>
         </div>
 
@@ -704,23 +708,163 @@ async function prepareImageSlices(origBytes, origExt, opts) {
 }
 
 // ============================================================================
-// EPUB Parser (OPF spine -> chapter UTF-8 TXT + cover)
+// EPUB Parser (OPF spine + NCX/Nav TOC grouping -> chapter UTF-8 TXT + cover + illustrations)
 // ============================================================================
-function htmlToCleanText(htmlStr) {
-  const doc = new DOMParser().parseFromString(htmlStr, 'text/html');
-  doc.querySelectorAll('script,style,svg,nav').forEach(e => e.remove());
-  const blocks = doc.body ? doc.body.querySelectorAll('h1,h2,h3,h4,p,div,li,blockquote') : [];
-  if (blocks.length === 0) return (doc.body ? doc.body.textContent : '').trim();
-  const lines = [];
-  for (const b of blocks) {
-    if (b.tagName === 'DIV' && b.querySelector('p,div,h1,h2,h3')) continue;
-    const t = b.textContent.replace(/\s+/g, ' ').trim();
-    if (t) lines.push(t);
+function resolveZipPath(baseDir, rawHref) {
+  let href = String(rawHref || '').split('#')[0].split('?')[0].trim();
+  if (!href) return '';
+  try { href = decodeURIComponent(href); } catch {}
+  const base = (baseDir || '').replace(/\/+$/, '');
+  const combined = (href.startsWith('/') || !base) ? href.replace(/^\/+/, '') : (base + '/' + href);
+  const out = [];
+  for (const part of combined.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
   }
+  return out.join('/');
+}
+
+function probeImageDims(bytes) {
+  if (!bytes || bytes.length < 16) return null;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // PNG
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47 && bytes.length >= 24) {
+    return { w: dv.getUint32(16, false), h: dv.getUint32(20, false) };
+  }
+  // GIF
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes.length >= 10) {
+    return { w: dv.getUint16(6, true), h: dv.getUint16(8, true) };
+  }
+  // JPEG
+  if (bytes[0] === 0xFF && bytes[1] === 0xD8) {
+    let i = 2;
+    while (i + 4 < bytes.length) {
+      while (i < bytes.length && bytes[i] !== 0xFF) i++;
+      while (i < bytes.length && bytes[i] === 0xFF) i++;
+      if (i >= bytes.length) break;
+      const m = bytes[i++];
+      if (m === 0xD9 || m === 0xDA) break;
+      if (m === 0x01 || (m >= 0xD0 && m <= 0xD7)) continue;
+      if (i + 2 > bytes.length) break;
+      const segLen = dv.getUint16(i, false);
+      if (segLen < 2 || i + segLen > bytes.length) break;
+      if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC && segLen >= 7) {
+        return { h: dv.getUint16(i + 3, false), w: dv.getUint16(i + 5, false) };
+      }
+      i += segLen;
+    }
+    return null;
+  }
+  // WebP
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50 && bytes.length >= 30) {
+    const tag = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+    if (tag === 'VP8X') {
+      const w = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
+      const h = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
+      return { w, h };
+    }
+    if (tag === 'VP8L') {
+      const bits = dv.getUint32(21, true);
+      return { w: (bits & 0x3FFF) + 1, h: ((bits >> 14) & 0x3FFF) + 1 };
+    }
+    if (tag === 'VP8 ') {
+      return { w: dv.getUint16(26, true) & 0x3FFF, h: dv.getUint16(28, true) & 0x3FFF };
+    }
+  }
+  return null;
+}
+
+async function encodeEpubIllustration(origBytes) {
+  const baseCanvas = await blobToOrientedCanvas(new Blob([origBytes]));
+  const isWide = baseCanvas.width > baseCanvas.height;
+  const maxW = isWide ? 1080 : 720;
+  const maxH = isWide ? 720 : 1080;
+  const scale = Math.min(1, maxW / baseCanvas.width, maxH / baseCanvas.height);
+  const ow = Math.max(1, Math.round(baseCanvas.width * scale));
+  const oh = Math.max(1, Math.round(baseCanvas.height * scale));
+  const out = document.createElement('canvas');
+  out.width = ow; out.height = oh;
+  const octx = out.getContext('2d');
+  octx.fillStyle = '#ffffff'; octx.fillRect(0, 0, ow, oh);
+  octx.imageSmoothingEnabled = true; octx.imageSmoothingQuality = 'high';
+  octx.drawImage(baseCanvas, 0, 0, ow, oh);
+  const blob = await new Promise(r => out.toBlob(r, 'image/jpeg', 0.86));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+function htmlToCleanText(htmlStr, resolveImg = null) {
+  const doc = new DOMParser().parseFromString(htmlStr, 'text/html');
+  // Preserve <svg><image href="..."/></svg> full-page wrappers as <img> before stripping decorative SVGs
+  if (resolveImg) {
+    doc.querySelectorAll('svg').forEach(svg => {
+      const imgEl = svg.querySelector('image');
+      if (imgEl) {
+        const href = imgEl.getAttribute('href') || imgEl.getAttribute('xlink:href') || '';
+        if (href) {
+          const rep = doc.createElement('img');
+          rep.setAttribute('src', href);
+          svg.replaceWith(rep);
+          return;
+        }
+      }
+      svg.remove();
+    });
+  } else {
+    doc.querySelectorAll('svg').forEach(e => e.remove());
+  }
+  doc.querySelectorAll('script,style,nav').forEach(e => e.remove());
+  // Convert <ruby>base<rt>reading</rt></ruby> -> base（reading）cleanly
+  doc.querySelectorAll('ruby').forEach(ruby => {
+    ruby.querySelectorAll('rp').forEach(rp => rp.remove());
+    const rtText = Array.from(ruby.querySelectorAll('rt')).map(rt => {
+      const s = (rt.textContent || '').replace(/\s+/g, ' ').trim();
+      rt.remove();
+      return s;
+    }).filter(Boolean).join('');
+    const base = (ruby.textContent || '').replace(/\s+/g, ' ').trim();
+    const out = rtText ? (base ? `${base}（${rtText}）` : rtText) : base;
+    ruby.replaceWith(doc.createTextNode(out));
+  });
+  doc.querySelectorAll('br').forEach(br => br.replaceWith(doc.createTextNode('\n')));
+  if (!doc.body) return '';
+
+  // Single-pass DOM walk emits each leaf/mixed block ONCE (prevents <li><p> / <blockquote><p> duplication!)
+  const BLOCK_TAGS = new Set(['H1','H2','H3','H4','H5','H6','P','DIV','LI','BLOCKQUOTE','PRE','DT','DD','TR']);
+  const lines = [];
+  let inlineBuf = '';
+  const flushInline = () => {
+    const parts = inlineBuf.split('\n').map(s => s.replace(/[\t \u00a0]+/g, ' ').trim()).filter(Boolean);
+    if (parts.length) lines.push(parts.join('\n'));
+    inlineBuf = '';
+  };
+  function walk(node) {
+    if (node.nodeType === 3) {
+      inlineBuf += node.nodeValue || '';
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    if (node.tagName === 'IMG' && resolveImg) {
+      const tok = resolveImg(node.getAttribute('src') || '');
+      if (tok) {
+        flushInline();
+        lines.push(tok);
+      }
+      return;
+    }
+    const isBlock = BLOCK_TAGS.has(node.tagName);
+    if (isBlock) flushInline();
+    for (const ch of node.childNodes) walk(ch);
+    if (isBlock) flushInline();
+  }
+  walk(doc.body);
+  flushInline();
   return lines.join('\n\n');
 }
 
-async function parseEpub(file) {
+async function parseEpub(file, epOpts = {}) {
+  const includeImages = epOpts.includeImages !== false;
   const entries = await readZipEntries(await file.arrayBuffer());
   const byName = new Map(entries.map(e => [e.name, e]));
   const dec = new TextDecoder('utf-8');
@@ -741,38 +885,336 @@ async function parseEpub(file) {
   const opfDoc = new DOMParser().parseFromString(dec.decode(await byName.get(opfPath).readBytes()), 'application/xml');
 
   const titleEl = opfDoc.querySelector('title');
-  const title = RNStudioCore.sanitizeSegment((titleEl && titleEl.textContent.trim()) || file.name.replace(/\.epub$/i, ''), 'EpubBook');
+  const rawTitle = (titleEl && titleEl.textContent.trim()) || '';
+  const stemFallback = file.name.replace(/\.epub$/i, '');
+  const looksGarbageTitle = !rawTitle || /^[0-9a-f]{24,}$/i.test(rawTitle) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(rawTitle);
+  const title = RNStudioCore.sanitizeSegment(looksGarbageTitle ? stemFallback : rawTitle, 'EpubBook');
+
+  // OPF <meta name="cover" content="id"/> support (EPUB 2)
+  let metaCoverId = '';
+  opfDoc.querySelectorAll('metadata > meta, meta').forEach(m => {
+    if ((m.getAttribute('name') || '').toLowerCase() === 'cover' && m.getAttribute('content'))
+      metaCoverId = m.getAttribute('content');
+  });
 
   const manifest = new Map();
   let coverHref = null;
+  let navHref = null;
+  let ncxHref = null;
+  const spineEl = opfDoc.querySelector('spine');
+  const spineTocId = spineEl ? (spineEl.getAttribute('toc') || '') : '';
+
   opfDoc.querySelectorAll('manifest > item').forEach(it => {
-    const id = it.getAttribute('id'), href = decodeURIComponent(it.getAttribute('href') || '');
-    const mt = it.getAttribute('media-type') || '';
-    const props = it.getAttribute('properties') || '';
-    manifest.set(id, { href: opfDir + href, mt });
-    if (props.includes('cover-image') || (id && id.toLowerCase().includes('cover') && mt.startsWith('image/')))
-      coverHref = opfDir + href;
+    const id = it.getAttribute('id') || '';
+    const href = resolveZipPath(opfDir, it.getAttribute('href') || '');
+    const mt = (it.getAttribute('media-type') || '').toLowerCase();
+    const props = (it.getAttribute('properties') || '').toLowerCase();
+    manifest.set(id, { href, mt, props });
+    if (props.split(/\s+/).includes('nav')) navHref = href;
+    if (id === spineTocId || mt === 'application/x-dtbncx+xml') ncxHref = href;
+    if (mt.startsWith('image/')) {
+      if (props.includes('cover-image')) coverHref = href;
+      else if (!coverHref && metaCoverId && id === metaCoverId) coverHref = href;
+      else if (!coverHref && (id.toLowerCase().includes('cover') || href.toLowerCase().includes('cover'))) coverHref = href;
+    }
   });
 
-  const chapters = [];
-  const spineRefs = opfDoc.querySelectorAll('spine > itemref');
-  let ci = 1;
-  for (const ref of spineRefs) {
+  // Build normalized path -> TOC label map from EPUB 3 Nav or EPUB 2 NCX
+  const tocByPath = new Map();
+  if (navHref && byName.has(navHref)) {
+    const navDir = navHref.includes('/') ? navHref.slice(0, navHref.lastIndexOf('/') + 1) : '';
+    const navDoc = new DOMParser().parseFromString(dec.decode(await byName.get(navHref).readBytes()), 'text/html');
+    navDoc.querySelectorAll('nav a[href]').forEach(a => {
+      const p = resolveZipPath(navDir, a.getAttribute('href') || '');
+      const lbl = (a.textContent || '').replace(/\s+/g, ' ').trim();
+      if (p && lbl && !tocByPath.has(p)) tocByPath.set(p, lbl);
+    });
+  }
+  if (tocByPath.size === 0 && ncxHref && byName.has(ncxHref)) {
+    const ncxDir = ncxHref.includes('/') ? ncxHref.slice(0, ncxHref.lastIndexOf('/') + 1) : '';
+    const ncxDoc = new DOMParser().parseFromString(dec.decode(await byName.get(ncxHref).readBytes()), 'application/xml');
+    ncxDoc.querySelectorAll('navPoint').forEach(np => {
+      const srcEl = np.querySelector('content');
+      const txtEl = np.querySelector('navLabel > text, text');
+      const p = resolveZipPath(ncxDir, srcEl ? srcEl.getAttribute('src') : '');
+      const lbl = (txtEl ? txtEl.textContent : '').replace(/\s+/g, ' ').trim();
+      if (p && lbl && !tocByPath.has(p)) tocByPath.set(p, lbl);
+    });
+  }
+
+  // First pass: read spine HTMLs & discover cover fallback before resolving illustration markers
+  const rawSpine = [];
+  let firstSpineImgHref = null;
+  for (const ref of opfDoc.querySelectorAll('spine > itemref')) {
     const item = manifest.get(ref.getAttribute('idref'));
     if (!item || !byName.has(item.href)) continue;
-    const txt = htmlToCleanText(dec.decode(await byName.get(item.href).readBytes()));
-    if (!txt.trim()) continue;
-    const firstLine = txt.split('\n')[0].slice(0, 28);
-    const fname = RNStudioCore.sanitizeFilename(`${String(ci).padStart(3, '0')}_${firstLine || ('Chapter_' + ci)}.txt`, `${String(ci).padStart(3, '0')}.txt`);
+    const rawHtml = dec.decode(await byName.get(item.href).readBytes());
+    const docDir = item.href.includes('/') ? item.href.slice(0, item.href.lastIndexOf('/') + 1) : '';
+    if (!coverHref && !firstSpineImgHref) {
+      const d = new DOMParser().parseFromString(rawHtml, 'text/html');
+      const docImg = d.querySelector('img[src]') || d.querySelector('svg image');
+      if (docImg) {
+        const src = docImg.getAttribute('src') || docImg.getAttribute('href') || docImg.getAttribute('xlink:href') || '';
+        const cand = resolveZipPath(docDir, src);
+        if (cand && byName.has(cand)) firstSpineImgHref = cand;
+      }
+    }
+    rawSpine.push({ href: item.href, docDir, rawHtml, tocLabel: tocByPath.get(item.href) || '' });
+  }
+  if (!coverHref && firstSpineImgHref) coverHref = firstSpineImgHref;
+
+  // Pre-probe referenced EPUB images (header-only, <1 ms total!) to filter tiny inline footnote icons
+  const imgDecision = new Map(); // zipPath -> null (skip) | { marker, relPath, bytes }
+  const images = [];
+  let imgSeq = 1;
+  if (includeImages) {
+    for (const s of rawSpine) {
+      const d = new DOMParser().parseFromString(s.rawHtml, 'text/html');
+      const srcs = [];
+      d.querySelectorAll('img[src]').forEach(el => srcs.push(el.getAttribute('src') || ''));
+      d.querySelectorAll('svg image').forEach(el => srcs.push(el.getAttribute('href') || el.getAttribute('xlink:href') || ''));
+      for (const rawSrc of srcs) {
+        const zp = resolveZipPath(s.docDir, rawSrc);
+        if (!zp || !byName.has(zp) || imgDecision.has(zp)) continue;
+        if (!/\.(jpe?g|png|webp|gif)$/i.test(zp)) { imgDecision.set(zp, null); continue; }
+        const bytes = await byName.get(zp).readBytes();
+        const dims = probeImageDims(bytes);
+        if (dims && (Math.min(dims.w, dims.h) < 120 || Math.max(dims.w, dims.h) < 180)) {
+          imgDecision.set(zp, null);
+          continue;
+        }
+        if (coverHref && zp === coverHref) {
+          imgDecision.set(zp, { marker: '[RN:IMG:cover.jpg]', relPath: null, bytes: null });
+        } else {
+          const relPath = `.img/${String(imgSeq++).padStart(3, '0')}.jpg`;
+          const rec = { marker: `[RN:IMG:${relPath}]`, relPath, bytes };
+          imgDecision.set(zp, rec);
+          images.push(rec);
+        }
+      }
+    }
+  }
+
+  const spineItems = [];
+  for (const s of rawSpine) {
+    const resolveImg = includeImages ? (rawSrc) => {
+      const zp = resolveZipPath(s.docDir, rawSrc);
+      const decRec = zp ? imgDecision.get(zp) : null;
+      return decRec ? decRec.marker : null;
+    } : null;
+    const txt = htmlToCleanText(s.rawHtml, resolveImg);
+    spineItems.push({ href: s.href, tocLabel: s.tocLabel, text: txt });
+  }
+
+  // Group spine docs by TOC boundaries when the EPUB provides a real multi-entry TOC (>=3 hits),
+  // merging split title cards & illustration-separated continuations into cohesive chapters!
+  const tocHits = spineItems.filter(s => s.tocLabel).length;
+  const buckets = [];
+  if (tocHits >= 3) {
+    let cur = null;
+    for (const s of spineItems) {
+      if (s.tocLabel) {
+        cur = { label: s.tocLabel, parts: s.text ? [s.text] : [] };
+        buckets.push(cur);
+      } else if (s.text) {
+        if (!cur) {
+          cur = { label: '', parts: [s.text] };
+          buckets.push(cur);
+        } else {
+          cur.parts.push(s.text);
+        }
+      }
+    }
+  } else {
+    for (const s of spineItems) {
+      if (!s.text.trim()) continue;
+      const lbl = (s.tocLabel && s.tocLabel.toLowerCase() !== 'start') ? s.tocLabel : '';
+      buckets.push({ label: lbl, parts: [s.text] });
+    }
+  }
+
+  const chapters = [];
+  let ci = 1;
+  for (const b of buckets) {
+    const txt = b.parts.join('\n\n').trim();
+    if (!txt) continue;
+    const firstTextLine = txt.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('[RN:IMG:')) || '';
+    const firstLine = (b.label || firstTextLine || '插图').slice(0, 28);
+    const fname = RNStudioCore.sanitizeFilename(
+      `${String(ci).padStart(3, '0')}_${firstLine || ('Chapter_' + ci)}.txt`,
+      `${String(ci).padStart(3, '0')}.txt`
+    );
     chapters.push({ name: fname, text: txt });
     ci++;
   }
   if (!chapters.length) throw new Error(title + ' 没有可导出的文字章节。');
+
   let coverBytes = null;
   if (coverHref && byName.has(coverHref)) {
     coverBytes = await byName.get(coverHref).readBytes();
   }
-  return { title, chapters, coverBytes };
+  return { title, chapters, coverBytes, images };
+}
+
+// ============================================================================
+// Browser Offline TTF/OTF -> RNF1 Streaming 4-bit AA Font Pack Builder
+// ============================================================================
+function collectRnfCodepoints() {
+  const cps = new Set();
+  for (let c = 0x0020; c <= 0x007E; c++) cps.add(c);
+  for (let c = 0x00A0; c <= 0x00FF; c++) cps.add(c);
+  for (let c = 0x2000; c <= 0x206E; c++) cps.add(c);
+  for (let c = 0x2460; c <= 0x2473; c++) cps.add(c);
+  for (let c = 0x3000; c <= 0x30FF; c++) cps.add(c);
+  for (let c = 0xFF00; c <= 0xFFEF; c++) cps.add(c);
+  // Decode full GB2312 (6,763 Simplified Chinese chars) using built-in browser TextDecoder!
+  try {
+    const td = new TextDecoder('gb18030');
+    const pair = new Uint8Array(2);
+    for (let lead = 0xA1; lead <= 0xF7; lead++) {
+      for (let trail = 0xA1; trail <= 0xFE; trail++) {
+        pair[0] = lead; pair[1] = trail;
+        const s = td.decode(pair);
+        if (s.length === 1) {
+          const cp = s.charCodeAt(0);
+          if (cp >= 0x0020 && cp <= 0xFFFF && cp !== 0xFFFD) cps.add(cp);
+        }
+      }
+    }
+  } catch {}
+  return Array.from(cps).sort((a, b) => a - b);
+}
+
+async function buildRnfFromFont(fontBytes, displayName, onProgress = () => {}) {
+  const fam = 'RNFont_' + Math.random().toString(36).slice(2, 9);
+  const face = new FontFace(fam, fontBytes);
+  await face.load();
+  document.fonts.add(face);
+  try {
+    const sizes = [16, 18, 20, 23];
+    const cps = collectRnfCodepoints();
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    const tables = [];
+
+    for (let si = 0; si < sizes.length; si++) {
+      onProgress(`${displayName} 字号 ${si + 1}/4`, si + 1, 4);
+      const px = sizes[si];
+      const cw = px + 14, ch = px + 14, padX = 4, padY = 4;
+      c.width = cw; c.height = ch;
+      ctx.font = `${px}px "${fam}"`;
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#ffffff';
+
+      const entries = [];
+      const blobs = [];
+      let blobOff = 0;
+      for (let i = 0; i < cps.length; i++) {
+        const cp = cps[i];
+        const chStr = String.fromCharCode(cp);
+        const adv = Math.max(1, Math.min(63, Math.round(ctx.measureText(chStr).width)));
+        if (cp === 0x0020 || cp === 0x00A0 || cp === 0x3000) {
+          blobs.push(new Uint8Array([0]));
+          entries.push({ cp, adv, yoff: 0, off: blobOff, w: 0, h: 0 });
+          blobOff += 1;
+          continue;
+        }
+        ctx.clearRect(0, 0, cw, ch);
+        ctx.fillText(chStr, padX, padY);
+        const img = ctx.getImageData(0, 0, cw, ch).data;
+        let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+        for (let yy = 0; yy < ch; yy++) {
+          for (let xx = 0; xx < cw; xx++) {
+            if (img[(yy * cw + xx) * 4 + 3] > 6) {
+              if (xx < x0) x0 = xx;
+              if (xx > x1) x1 = xx;
+              if (yy < y0) y0 = yy;
+              if (yy > y1) y1 = yy;
+            }
+          }
+        }
+        if (x1 < x0) {
+          blobs.push(new Uint8Array([0]));
+          entries.push({ cp, adv, yoff: 0, off: blobOff, w: 0, h: 0 });
+          blobOff += 1;
+          continue;
+        }
+        if (x1 - x0 + 1 > 31) x1 = x0 + 30;
+        if (y1 - y0 + 1 > 31) y1 = y0 + 30;
+        const w = x1 - x0 + 1, h = y1 - y0 + 1;
+        const xoff = Math.max(-16, Math.min(31, x0 - padX));
+        const yoff = Math.max(-16, Math.min(31, y0 - padY));
+        const pay = new Uint8Array(1 + ((w * h + 1) >> 1));
+        pay[0] = xoff & 0xFF;
+        let pIdx = 0;
+        for (let yy = 0; yy < h; yy++) {
+          for (let xx = 0; xx < w; xx++) {
+            const a = img[((y0 + yy) * cw + (x0 + xx)) * 4 + 3];
+            const v4 = Math.min(15, (a * 15 + 127) / 255 | 0);
+            if ((pIdx & 1) === 0) pay[1 + (pIdx >> 1)] = v4 << 4;
+            else pay[1 + (pIdx >> 1)] |= v4;
+            pIdx++;
+          }
+        }
+        blobs.push(pay);
+        entries.push({ cp, adv, yoff, off: blobOff, w, h });
+        blobOff += pay.length;
+      }
+      if (blobOff > 0x400000 || entries.length > 16384)
+        throw new Error('字形数据超过 RNF1 上限，请换一款字体。');
+      const flatBlob = new Uint8Array(blobOff);
+      let pos = 0;
+      for (const b of blobs) { flatBlob.set(b, pos); pos += b.length; }
+      tables.push({ px, entries, blob: flatBlob });
+    }
+
+    const nameRaw = new Uint8Array(31);
+    new TextEncoder().encodeInto(displayName, nameRaw);
+    const sizeOffs = [];
+    const chunks = [];
+    let cur = 64;
+    for (const t of tables) {
+      sizeOffs.push(cur);
+      const idxBytes = t.entries.length * 8;
+      const dataOff = cur + 16 + idxBytes;
+      const rawLen = 16 + idxBytes + t.blob.length;
+      const paddedLen = (rawLen + 3) & ~3;
+      const chunk = new Uint8Array(paddedLen);
+      const dv = new DataView(chunk.buffer);
+      dv.setUint32(0, t.entries.length, true);
+      dv.setUint32(4, dataOff, true);
+      dv.setUint16(8, Math.round(t.px * 0.85), true);
+      dv.setUint16(10, t.px, true);
+      dv.setUint32(12, 0, true);
+      for (let i = 0; i < t.entries.length; i++) {
+        const e = t.entries[i];
+        const o = 16 + i * 8;
+        dv.setUint16(o, e.cp, true);
+        dv.setUint8(o + 2, e.adv);
+        dv.setInt8(o + 3, e.yoff);
+        const offWh = ((e.off & 0x3FFFFF) | ((e.w & 31) << 22) | ((e.h & 31) << 27)) >>> 0;
+        dv.setUint32(o + 4, offWh, true);
+      }
+      chunk.set(t.blob, 16 + idxBytes);
+      chunks.push(chunk);
+      cur += paddedLen;
+    }
+
+    const out = new Uint8Array(cur);
+    const hdv = new DataView(out.buffer);
+    hdv.setUint32(0, 0x31464E52, true); // 'RNF1'
+    hdv.setUint16(4, 1, true);
+    hdv.setUint16(6, 4, true);
+    out.set(nameRaw, 8);
+    for (let i = 0; i < 4; i++) hdv.setUint32(40 + i * 4, sizeOffs[i], true);
+    hdv.setUint32(56, 0, true);
+    hdv.setUint32(60, RNStudioCore.fnv1a32(out.subarray(0, 60)), true);
+    let pos = 64;
+    for (const ch of chunks) { out.set(ch, pos); pos += ch.length; }
+    return out;
+  } finally {
+    document.fonts.delete(face);
+  }
 }
 
 // ============================================================================
@@ -862,14 +1304,20 @@ function hidePlan() {
   $('plan-box').classList.remove('show');
 }
 
+const escHtml = s => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
 function renderQueue() {
   hidePlan();
   const box = $('queue-list');
-  box.innerHTML = queue.map((item, idx) => `
+  const epubCount = queue.filter(it => it.kind === 'epub').length;
+  const batchBar = epubCount >= 2
+    ? `<div style="display:flex;justify-content:flex-end;margin-top:8px;"><button class="btn" onclick="batchNameSeries()" style="padding:5px 11px;font-size:12px;">✏️ 批量统一系列书名（如「书屋 01」防小屏截断）</button></div>`
+    : '';
+  box.innerHTML = batchBar + queue.map((item, idx) => `
     <div class="queue-item">
       <div>
-        <div style="font-weight:600;">${item.edition || item.name} <span class="pill">${item.kind.toUpperCase()}</span></div>
-        <div style="font-size:11.5px;color:var(--muted);">${item.detail}</div>
+        <div style="font-weight:600;">${escHtml(item.edition || item.parsedTitle || item.name)} <span class="pill">${item.kind.toUpperCase()}</span></div>
+        <div style="font-size:11.5px;color:var(--muted);">${escHtml(item.detail)}</div>
       </div>
       ${item.kind === 'epub' ? '<button class="btn" onclick="nameEdition(' + idx + ')">设置导出书名</button>' : ''}
       <button class="btn" onclick="removeItem(${idx})" style="padding:4px 9px;font-size:12px;">移除</button>
@@ -881,9 +1329,24 @@ function renderQueue() {
 
 window.nameEdition = idx => {
   const item = queue[idx];
-  const title = prompt('导出到 Books 下的作品名。另存新版可保留旧版书签；留空则使用 EPUB 内的书名。', item.edition || '');
+  const title = prompt('导出到 Books 下的作品名。另存新版可保留旧版书签；留空则使用 EPUB 内的书名。', item.edition || item.parsedTitle || '');
   if (title === null) return;
   item.edition = title.trim() ? RNStudioCore.sanitizeSegment(title) : '';
+  renderQueue();
+};
+
+window.batchNameSeries = () => {
+  const prefix = prompt('输入系列简称（如「书屋」），将自动按原文件名卷号命名为「书屋 01」「书屋 06.5」等，避免 240px 书架截断：', '');
+  if (!prefix || !prefix.trim()) return;
+  const pfx = RNStudioCore.sanitizeSegment(prefix.trim());
+  const epubs = queue.filter(it => it.kind === 'epub');
+  epubs.forEach((it, idx) => {
+    const m = it.name.match(/(\d+(?:\.\d+)?)/);
+    let vol = m ? m[1] : String(idx + 1);
+    const parts = vol.split('.');
+    parts[0] = parts[0].padStart(2, '0');
+    it.edition = RNStudioCore.sanitizeSegment(`${pfx} ${parts.join('.')}`);
+  });
   renderQueue();
 };
 
@@ -911,6 +1374,10 @@ async function addFiles(fileList) {
   if (hasRel) {
     const imgs = files.filter(f => /\.(jpe?g|png|webp)$/i.test(f.name) && !f.webkitRelativePath.includes('__MACOSX') && !f.webkitRelativePath.includes('/.rn1/'));
     const txts = files.filter(f => /\.txt$/i.test(f.name) && !f.webkitRelativePath.includes('__MACOSX'));
+    if (imgs.length && txts.length) {
+      log('文件夹混有图片和 TXT。请分开导入，已导出的插图小说请连同 .img 整本复制到 Books。');
+      return;
+    }
     if (imgs.length) {
       const rootName = RNStudioCore.sanitizeSegment(imgs[0].webkitRelativePath.split('/')[0], 'Comic');
       imgs.sort((a, b) => natCmp(a.webkitRelativePath, b.webkitRelativePath));
@@ -955,13 +1422,27 @@ async function addFiles(fileList) {
       drawPreviewText(stem, decodeSmartText(await f.arrayBuffer()));
     } else if (ext === 'epub') {
       const stem = RNStudioCore.sanitizeSegment(f.name.replace(/\.epub$/i, ''), 'Epub');
-      queue.push({ kind: 'epub', name: stem, file: f, detail: `${(f.size/1024).toFixed(1)} KB · 分章 UTF-8 TXT + 封面` });
+      const entry = { kind: 'epub', name: stem, file: f, detail: `${(f.size/1024).toFixed(1)} KB · 分章 UTF-8 TXT + 封面` };
+      try {
+        const ep = await parseEpub(f, { includeImages: $('opt-epub-img').checked });
+        entry.parsedTitle = ep.title;
+        const imgTag = ep.images.length ? ` · ${ep.images.length} 张插图` : '';
+        entry.detail = `${(f.size/1024).toFixed(1)} KB · ${ep.chapters.length} 章 · ${ep.coverBytes ? '含封面' : '无封面'}${imgTag} · 原文件 ${f.name}`;
+        if (files.length === 1 || f === files[0]) {
+          const sampleCh = ep.chapters.find(c => c.text.split('\n').some(l => l.trim() && !l.trim().startsWith('[RN:IMG:'))) || ep.chapters[0];
+          drawPreviewText(ep.title, sampleCh.text.replace(/^\[RN:IMG:[^\]]+\]$/gm, '［插图页］'));
+        }
+      } catch {}
+      queue.push(entry);
     } else if (ext === 'cbz' || ext === 'zip') {
       const stem = RNStudioCore.sanitizeSegment(f.name.replace(/\.(cbz|zip)$/i, ''), 'Comic');
       queue.push({ kind: 'cbz', name: stem, file: f, detail: `${(f.size/1024/1024).toFixed(2)} MB · 保留多话子目录 + 可选 .rn1 加速层` });
     } else if (ext === 'pdf') {
       const stem = RNStudioCore.sanitizeSegment(f.name.replace(/\.pdf$/i, ''), 'Doc');
       queue.push({ kind: 'pdf', name: stem, file: f, detail: `${(f.size/1024/1024).toFixed(2)} MB · 逐页转为漫画，可离线导出` });
+    } else if (ext === 'ttf' || ext === 'otf') {
+      const stem = RNStudioCore.sanitizeSegment(f.name.replace(/\.(ttf|otf)$/i, ''), 'Font');
+      queue.push({ kind: 'font', name: stem, file: f, detail: `${(f.size/1024/1024).toFixed(2)} MB · 转为 /Fonts/${RNStudioCore.sanitizeFilename(stem + ".rnf", "Font.rnf")}（4 档字号抗锯齿字库）` });
     }
   }
   renderQueue();
@@ -998,13 +1479,23 @@ async function findBooks(root) {
 function studioOptions() {
   return { genFit: $('opt-rnc-fit').checked, genZoom: $('opt-rnc-zoom').checked,
     genZoom4: $('opt-rnc-zoom4').checked, codec: $('opt-rnc-codec').value,
-    srcMode: $('opt-src-mode').value, doTrim: $('opt-trim').checked, doSplit: $('opt-split').checked };
+    srcMode: $('opt-src-mode').value, doTrim: $('opt-trim').checked, doSplit: $('opt-split').checked,
+    epubImages: $('opt-epub-img').checked };
 }
 
 // Materialize final bytes once. Confirmation and copying operate on exactly these blobs.
 async function buildExportPlan(root = targetRootHandle, items = queue.slice(), opts = studioOptions(), onPage = () => {}) {
+  const target = root.name.toLowerCase();
+  if (target === 'fonts' || (target === 'books' && items.some(i => i.kind === 'font')))
+    throw new Error('请选择电脑空文件夹或包含 Books 与 Fonts 的上级目录。');
   const books = await findBooks(root);
-  const files = [], obsolete = new Set(), bookmarkWarnings = [];
+  const folded = p => p.normalize('NFC').toLowerCase();
+  const titles = new Set();
+  function claimTitle(title) {
+    if (titles.has(folded(title))) throw new Error('本批作品目录重名，请分批处理或更改导出书名。' + title);
+    titles.add(folded(title));
+  }
+  const files = [], fontFiles = [], obsolete = new Set(), bookmarkWarnings = [];
   function add(relPath, bytes) {
     files.push({ relPath, blob: new Blob([bytes]) });
   }
@@ -1035,6 +1526,7 @@ async function buildExportPlan(root = targetRootHandle, items = queue.slice(), o
   }
 
   for (const item of items) {
+    if (!['txt','epub','font'].includes(item.kind)) claimTitle(item.name);
     if (item.kind === 'txt' || item.kind === 'txtdir') {
       for (const f of item.files || [item.file]) {
         const path = item.kind === 'txt' ? RNStudioCore.sanitizeFilename(item.name + '.txt')
@@ -1042,8 +1534,9 @@ async function buildExportPlan(root = targetRootHandle, items = queue.slice(), o
         add(path, decodeSmartText(await f.arrayBuffer()).replace(/\r\n/g, '\n'));
       }
     } else if (item.kind === 'epub') {
-      const ep = await parseEpub(item.file);
+      const ep = await parseEpub(item.file, { includeImages: opts.epubImages !== false });
       const title = item.edition || ep.title;
+      claimTitle(title);
       if (books) {
         let previous;
         try { previous = await books.getDirectoryHandle(title); }
@@ -1069,7 +1562,16 @@ async function buildExportPlan(root = targetRootHandle, items = queue.slice(), o
         const [cover] = await prepareImageSlices(ep.coverBytes, '.jpg', {srcMode:'reencode'});
         add(title + '/cover.jpg', cover.writtenBytes);
       }
+      for (let ii = 0; ii < ep.images.length; ii++) {
+        onPage(`${title} 插图`, ii + 1, ep.images.length);
+        const enc = await encodeEpubIllustration(ep.images[ii].bytes);
+        add(title + '/' + ep.images[ii].relPath, enc);
+      }
       for (const ch of ep.chapters) add(title + '/' + ch.name, ch.text);
+    } else if (item.kind === 'font') {
+      const rnfBytes = await buildRnfFromFont(await item.file.arrayBuffer(), item.name, onPage);
+      const fname = RNStudioCore.sanitizeFilename(item.name + '.rnf', 'Font.rnf');
+      fontFiles.push({ relPath: 'Fonts/' + fname, leaf: fname, blob: new Blob([rnfBytes]) });
     } else if (item.kind === 'pdf') {
       const pdf = await (await ensurePdfJs()).getDocument({data: await item.file.arrayBuffer(), isEvalSupported: false, useSystemFonts: true}).promise;
       try {
@@ -1105,7 +1607,6 @@ async function buildExportPlan(root = targetRootHandle, items = queue.slice(), o
     }
   }
   const errors = RNStudioCore.validatePlannedPaths(files);
-  const folded = p => p.normalize('NFC').toLowerCase();
   const destinations = new Set(files.map(f => folded(f.relPath)));
   const creates = [], overwrites = [], staleSidecars = [];
   for (const f of files) {
@@ -1120,12 +1621,42 @@ async function buildExportPlan(root = targetRootHandle, items = queue.slice(), o
     }
     (f.before ? overwrites : creates).push(f.relPath);
   }
+  let fontsDir = null;
+  if (fontFiles.length) {
+    try { fontsDir = await root.getDirectoryHandle('Fonts'); }
+    catch (err) { if (err.name !== 'NotFoundError') throw err; }
+    // The device identifies a font by a folded 16-bit FNV tag of its exact filename.
+    const names = new Map(), tags = new Map(), planned = new Set();
+    function register(leaf) {
+      const key = folded(leaf);
+      const h = RNStudioCore.fnv1a32(new TextEncoder().encode(leaf));
+      const tag = ((h ^ (h >>> 16)) & 65535) || 1;
+      if (names.has(key) && names.get(key) !== leaf)
+        errors.push('字体文件名仅大小写或规范形式不同，请改名。' + leaf);
+      if (tags.has(tag) && tags.get(tag) !== leaf)
+        errors.push('设备无法区分以下字体，请给其中一款改名。' + tags.get(tag) + ' / ' + leaf);
+      names.set(key, leaf);
+      tags.set(tag, leaf);
+    }
+    if (fontsDir) for await (const [leaf, entry] of fontsDir.entries()) {
+      if (entry.kind === 'file' && !leaf.startsWith('.') && /\.rnf$/i.test(leaf)) register(leaf);
+    }
+    for (const ff of fontFiles) {
+      const key = folded(ff.leaf);
+      if (planned.has(key)) errors.push('重复导出同名字体，请移除重复项。' + ff.leaf);
+      planned.add(key);
+      register(ff.leaf);
+      ff.before = fontsDir ? await existingFile(fontsDir, ff.leaf) : null;
+      (ff.before ? overwrites : creates).push(ff.relPath);
+    }
+    if (names.size > 16) errors.push('设备最多识别 16 款字体，请先减少字体数量。');
+  }
   for (const path of errors.length ? [] : obsolete) {
     if (destinations.has(folded(path))) continue;
     const before = await existingFile(books,path);
     if (before) staleSidecars.push({path,before});
   }
-  return {root, files, errors, creates, overwrites, staleSidecars, bookmarkWarnings};
+  return {root, files, fontFiles, errors, creates, overwrites, staleSidecars, bookmarkWarnings};
 }
 
 async function stillMatches(dir, path, before) {
@@ -1136,12 +1667,14 @@ async function stillMatches(dir, path, before) {
 
 async function commitPlan(plan) {
   if (plan.errors.length) throw new Error(plan.errors.join('；'));
-  const books = await findBooks(plan.root) || await plan.root.getDirectoryHandle('Books',{create:true});
-  for (const [i,f] of plan.files.entries()) {
-    await stillMatches(books, f.relPath, f.before);
-    const parts = f.relPath.split('/');
+  const totalCount = Math.max(1, plan.files.length + (plan.fontFiles ? plan.fontFiles.length : 0));
+  let doneCount = 0;
+  const books = plan.files.length ? (await findBooks(plan.root) || await plan.root.getDirectoryHandle('Books',{create:true})) : null;
+  async function writeVerified(dir, path, f) {
+    await stillMatches(dir, path, f.before);
+    const parts = path.split('/');
     const name = parts.pop();
-    const parent = await getSubDir(books, parts);
+    const parent = await getSubDir(dir, parts);
     const handle = await parent.getFileHandle(name,{create:true});
     const writer = await handle.createWritable();
     try { await writer.write(f.blob); await writer.close(); }
@@ -1150,7 +1683,13 @@ async function commitPlan(plan) {
     const expected = new Uint8Array(await f.blob.arrayBuffer());
     if (written.length !== expected.length || !written.every((v,k) => v === expected[k]))
       throw new Error('写后校验失败：' + f.relPath);
-    $('prog-fill').style.width = Math.round(100*(i+1)/plan.files.length) + '%';
+    doneCount++;
+    $('prog-fill').style.width = Math.round(100*doneCount/totalCount) + '%';
+  }
+  for (const f of plan.files) await writeVerified(books, f.relPath, f);
+  if (plan.fontFiles?.length) {
+    const dir = await plan.root.getDirectoryHandle('Fonts', { create: true });
+    for (const f of plan.fontFiles) await writeVerified(dir, f.leaf, f);
   }
   for (const st of plan.staleSidecars) {
     await stillMatches(books,st.path,st.before);
@@ -1169,7 +1708,7 @@ $('btn-pick-ipod').onclick = async () => {
     targetRootHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
     $('ipod-status').textContent = `已连接：${targetRootHandle.name}`;
     $('ipod-status').className = 'pill ok';
-    log(`🔌 已授权目录：${targetRootHandle.name}（将先预检冲突并经确认后再写入 /Books/）`);
+    log(`🔌 已授权目录：${targetRootHandle.name}（将先预检冲突并经确认后再写入书籍或字体）`);
     renderQueue();
   } catch (e) {
     if (e.name !== 'AbortError') log('连接取消或失败: ' + e.message);
@@ -1200,13 +1739,16 @@ $('btn-plan').onclick = async () => {
     pendingPlan = await buildExportPlan(targetRootHandle, queue.slice(), studioOptions(), (title, current, total) => {
       $('est-summary').textContent = `准备《${title}》 第 ${current} / ${total} 页`;
     });
-    $('est-summary').textContent = `清单已生成，共 ${pendingPlan.files.length} 个文件`;
+    const allFiles = [...pendingPlan.files, ...pendingPlan.fontFiles];
+    const targetPath = f => (f.leaf ? '/' : '/Books/') + f.relPath;
+    $('est-summary').textContent = `清单已生成，共 ${allFiles.length} 个文件`;
     const mib = n => (n / 1048576).toFixed(1) + ' MiB';
-    const total = pendingPlan.files.reduce((n,f) => n + f.blob.size, 0);
+    const total = allFiles.reduce((n,f) => n + f.blob.size, 0);
     const layers = pendingPlan.files.filter(f => f.relPath.includes('/.rn1/')).reduce((n,f) => n + f.blob.size, 0);
-    const replaced = pendingPlan.files.reduce((n,f) => n + (f.before?.size || 0), 0);
+    const replaced = allFiles.reduce((n,f) => n + (f.before?.size || 0), 0);
     const removed = pendingPlan.staleSidecars.reduce((n,f) => n + f.before.size, 0);
-    const lines = [`书页与正文 ${mib(total-layers)}　加速文件 ${mib(layers)}`,
+    const fonts = pendingPlan.fontFiles.reduce((n,f) => n + f.blob.size, 0);
+    const lines = [`书页与正文 ${mib(total-layers-fonts)}　字体 ${mib(fonts)}　加速文件 ${mib(layers)}`,
       `本次写入 ${mib(total)}　完成后净变化 ${mib(total-replaced-removed)}（按文件大小）`];
     if (pendingPlan.bookmarkWarnings.length) {
       lines.push(...pendingPlan.bookmarkWarnings, '如需保留旧版，请取消并点「设置导出书名」，将新版另存为一本书。');
@@ -1216,9 +1758,9 @@ $('btn-plan').onclick = async () => {
       pendingPlan.errors.slice(0, 20).forEach(e => lines.push('  • ' + e));
     }
     lines.push(`🆕 新建文件：${pendingPlan.creates.length} 个`);
-    pendingPlan.creates.forEach(p => lines.push('  + /Books/' + p));
+    allFiles.filter(f => !f.before).forEach(f => lines.push('  + ' + targetPath(f)));
     lines.push(`♻️ 将替换的已有文件：${pendingPlan.overwrites.length} 个`);
-    pendingPlan.overwrites.forEach(p => lines.push('  ! /Books/' + p));
+    allFiles.filter(f => f.before).forEach(f => lines.push('  ! ' + targetPath(f)));
     lines.push(`🧹 将清理的过期 .rn1 加速层：${pendingPlan.staleSidecars.length} 个`);
     pendingPlan.staleSidecars.forEach(s => lines.push(`  - /Books/${s.path}`));
 

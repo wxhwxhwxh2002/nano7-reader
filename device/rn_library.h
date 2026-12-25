@@ -76,12 +76,23 @@ typedef struct {
     uint8_t  night;       /* 0=Day, 1=Night */
     uint8_t  font_sz;     /* 0..3 */
     uint8_t  brightness;  /* 10..100 */
-    uint8_t  reserved[2]; /* former volume-key and screen-awake options */
+    uint8_t  reserved[2]; /* little-endian uint16_t font_tag (0 = built-in system font) */
     uint8_t  pad[2];
     uint32_t last_hash_lo;
     uint32_t last_hash_hi;
     uint32_t crc;
 } rn_prefs_t;
+
+static inline uint16_t rn_prefs_get_font_tag(const rn_prefs_t *p)
+{
+    return (uint16_t)p->reserved[0] | ((uint16_t)p->reserved[1] << 8);
+}
+
+static inline void rn_prefs_set_font_tag(rn_prefs_t *p, uint16_t tag)
+{
+    p->reserved[0] = (uint8_t)(tag & 0xFFu);
+    p->reserved[1] = (uint8_t)((tag >> 8) & 0xFFu);
+}
 
 static inline uint64_t rn_prefs_get_last_hash(const rn_prefs_t *p)
 {
@@ -307,7 +318,6 @@ static void rn_prefs_load(rn_prefs_t *p)
         tmp.crc == rn_fnv32(&tmp, offsetof(rn_prefs_t, crc))) {
         if (tmp.theme < 4 && tmp.night <= 1 && tmp.font_sz < 4 && tmp.brightness <= 100) {
             *p = tmp;
-            memset(p->reserved, 0, sizeof(p->reserved));
         }
     }
 }
