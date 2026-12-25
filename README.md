@@ -39,3 +39,18 @@ The output is `device/build/Folio-7-ABI2.zip`. The upstream tool writes the pack
 Original code and icons are MIT. The full-size 8×8 IDCT in the JPEG decoder follows the MPEG-2 reference implementation; its coefficients and function are under the [MSSG notice](licenses/MSSG-IDCT.txt). NanoApps, ipodhax and silverutil notices are in the [SDK license](licenses/NanoApps-MIT.txt), and the offline PDF component's notices and build steps are in [pdfjs](studio/pdfjs/BUILD.txt). See the [install guide](docs/install-and-use.md) for what has and hasn't been tested.
 
 The device package also links some libgcc integer routines from GCC 15.2; the license and runtime exception are in `licenses/GCC-*.txt`.
+
+## English Guide & Supported Formats
+
+- Full setup guide: [docs/install-and-use.md](docs/install-and-use.md) and [docs/assistant-guide.md](docs/assistant-guide.md).
+- Direct `/Books`: UTF-8 `.txt` novels or sorted image folders.
+- Studio (`studio/reader-studio.html`): open in Chrome or Edge with `studio/pdfjs/` beside it, stage to an empty folder first, run preflight, then copy the output (including `.rn1` cache folders) into `/Books`.
+- **Hardware verified:** This English build has been tested on a **2012 iPod nano 7** and is fully functional.
+- Note: single-file English novels may not auto-detect chapter headings like CJK titles.
+
+## Screenshots
+
+![Shelf view](docs/screenshots/screenshot0004.jpg)
+![Chapter list](docs/screenshots/screenshot0006.jpg)
+![Settings](docs/screenshots/screenshot0003.jpg)
+![Delete mode](docs/screenshots/screenshot0007.jpg)
