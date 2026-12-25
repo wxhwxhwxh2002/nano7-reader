@@ -50,7 +50,7 @@ The device package also links some libgcc integer routines from GCC 15.2; the li
 
 ## Screenshots
 
-![Shelf view](docs/screenshots/screenshot0004.jpg)
-![Chapter list](docs/screenshots/screenshot0006.jpg)
-![Settings](docs/screenshots/screenshot0003.jpg)
-![Delete mode](docs/screenshots/screenshot0007.jpg)
+![Shelf view](docs/screenshots/screenshot0004.bmp)
+![Chapter list](docs/screenshots/screenshot0006.bmp)
+![Settings](docs/screenshots/screenshot0003.bmp)
+![Delete mode](docs/screenshots/screenshot0007.bmp)
