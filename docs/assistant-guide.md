@@ -19,3 +19,9 @@ With only web chat, guide the user step by step and say which steps they confirm
 ## Demonstrating deletion
 
 Create a disposable, uniquely named sample book or two-chapter set. Have the user delete one chapter via "Edit", check the other chapter and its bookmark, then delete the test book from the shelf if wanted. After a partial delete, check what remains and the backup before retrying or restoring.
+
+## Optional: checking illustrations and fonts
+
+Try one book in a new computer folder first. Check `Books/Title/.img/`, the text, the cover and any comic `.rn1/` file by file. Keep the original; if a re-exported EPUB changes text or chapters, give it a new title. Only if the user wants a custom font, use one they may convert, and copy `Fonts/*.rnf` from Studio's output to `Fonts` in the device root. List and back up existing fonts first (16 at most). Don't attach the user's fonts or books to public reports.
+
+Have the user check "Settings → Novel font" (preview, switch, reopen), then double-tap an image page, drag, and tap to exit. Keep compatible old book copies in case of rollback.

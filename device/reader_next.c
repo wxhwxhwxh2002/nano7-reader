@@ -26,6 +26,7 @@
  */
 #include "rn_platform.h"
 #include "rn_img_decode.h"
+#include "rn_font_pack.h"
 #include "rn_txt_engine.h"
 #include "rn_library.h"
 #include "rn_comic_source.h"
@@ -89,8 +90,11 @@
 #define RN_TOC_ROW_H        48
 #define RN_BM_HDR_H         48
 #define RN_BM_ROW_H         54
+#define RN_FONT_HDR_H       142
+#define RN_FONT_ROW_H       54
 
 #define RN_COMIC_FOOTER_H   22
+#define RN_TXT_IMG_H        (RN_SCREEN_H - 22)
 
 typedef enum {
     RN_VIEW_SHELF      = 0,
@@ -100,6 +104,7 @@ typedef enum {
     RN_VIEW_SETTINGS   = 4,
     RN_VIEW_TXT_TOC    = 5,
     RN_VIEW_BOOKMARKS  = 6,
+    RN_VIEW_FONTS      = 7,
 } rn_view_t;
 
 /* Relaunch-persistent heap pointers in .data (NOT zeroed by hb_raw_surface .bss clear!) */
@@ -116,6 +121,7 @@ static uint16_t           *s_opt_zoom_buf             RN_PERSIST_DATA = 0;
 static uint8_t            *s_opt_gray_buf             RN_PERSIST_DATA = 0;
 static rn_txt_toc_entry_t *s_relaunch_toc             RN_PERSIST_DATA = 0;
 static rn_jpg_job_t       *s_jpg_job                  RN_PERSIST_DATA = 0;
+static uint16_t           *s_txt_img_buf              RN_PERSIST_DATA = 0;
 
 /* Active buffer pointers (mirror current & neighbor slots for drag/compat) */
 static uint16_t *s_fit_buf;
@@ -231,6 +237,7 @@ static int             s_shelf_scroll;
 static int             s_chap_scroll;
 static int             s_toc_scroll;
 static int             s_bm_scroll;
+static int             s_font_scroll;
 static int             s_scroll_vel;
 static int             s_scroll_frac;
 static int             s_drag_vel16;
@@ -411,10 +418,13 @@ static bool rn_ensure_opt_gray_buf(void)
     return s_opt_gray_buf != 0;
 }
 
+static void rn_free_txt_zoom(void);
+
 static void rn_open_settings(rn_view_t back_view)
 {
     rn_opt_buf_free();
     rn_jpg_job_cancel();
+    rn_free_txt_zoom();
     if (s_zoom_buf && !s_zoom_ready) rn_free_zoom();
     rn_auto_cache_stats(&s_cache_stat_files, &s_cache_stat_bytes);
     s_shelf_manage = 0;
@@ -469,8 +479,59 @@ static void rn_prefetch_invalidate(void)
     s_prefetch_buf = s_fit_pool[1];
 }
 
+/* TXT full-page illustration & zoom cache */
+static char            s_txt_img_path[RN_PATH_CAP];
+static uint16_t        s_txt_img_bg;
+static uint8_t         s_txt_img_ok;
+static uint8_t         s_txt_img_rot;
+static uint16_t        s_txt_img_src_w;
+static uint16_t        s_txt_img_src_h;
+static uint8_t         s_txt_zoomed;
+
+static void rn_free_txt_zoom(void)
+{
+    if (s_txt_zoomed) {
+        s_txt_zoomed = 0;
+        rn_free_zoom();
+    }
+}
+
+static void rn_free_txt_img(void)
+{
+    rn_free_txt_zoom();
+    if (s_txt_img_buf) { rn_free(s_txt_img_buf); s_txt_img_buf = 0; }
+    s_txt_img_path[0] = 0;
+    s_txt_img_ok = 0;
+    s_txt_img_rot = 0;
+    s_txt_img_src_w = 0;
+    s_txt_img_src_h = 0;
+}
+
+static inline int rn_active_font_idx(void)
+{
+    return rn_rnf_find_by_tag(rn_prefs_get_font_tag(&s_prefs));
+}
+
+static inline const char *rn_active_font_name(void)
+{
+    int idx = rn_active_font_idx();
+    return (idx >= 0 && idx < s_rnf_count) ? s_rnf_list[idx].name : "System font";
+}
+
+static void rn_sync_active_font(void)
+{
+    int idx = rn_active_font_idx();
+    if (idx >= 0) {
+        if (!rn_rnf_activate(idx, (int)s_prefs.font_sz))
+            rn_rnf_unload();
+    } else {
+        rn_rnf_unload();
+    }
+}
+
 static bool rn_ensure_ui_pool(void)
 {
+    rn_free_txt_img();
     if (s_ui_pool) return true;
     s_ui_pool = (uint32_t *)rn_alloc((uint32_t)(RN_SCREEN_W * RN_UI_POOL_LINES * 4u));
     return s_ui_pool != 0;
@@ -730,10 +791,12 @@ static void rn_free_zoom(void)
 
 static void rn_close_txt_safe(void)
 {
+    rn_free_txt_img();
     if (s_txt.toc) { rn_free(s_txt.toc); s_txt.toc = 0; }
     s_relaunch_toc = 0;
     s_txt.toc_count = 0;
     s_txt.file_size = 0;
+    s_txt.page_img[0] = 0;
 }
 
 static int rn_find_recent_work(void)
@@ -745,6 +808,111 @@ static int rn_find_recent_work(void)
     for (int i = 0; i < s_work_count; ++i)
         if (s_works[i].legacy_ok && rn_fnv64_str(s_works[i].name) == h) return i;
     return -1;
+}
+
+static bool rn_shelf_hero_visible(void)
+{
+    if (s_shelf_manage || s_recent_work < 0 || s_recent_work >= s_work_count) return false;
+    int y = RN_SHELF_HDR_H + 6 - s_shelf_scroll;
+    int view_bot = RN_SCREEN_H - RN_SHELF_BOT_H;
+    return (y + RN_SHELF_HERO_H > RN_SHELF_HDR_H && y < view_bot);
+}
+
+static void rn_shelf_visible_rows(int *out_first, int *out_last)
+{
+    *out_first = 0;
+    *out_last = -1;
+    if (s_work_count <= 0) return;
+    int y = RN_SHELF_HDR_H + 6 - s_shelf_scroll;
+    if (!s_shelf_manage && s_recent_work >= 0 && s_recent_work < s_work_count)
+        y += RN_SHELF_HERO_H + 6;
+    int view_bot = RN_SCREEN_H - RN_SHELF_BOT_H;
+    int first = -1, last = -1;
+    for (int i = 0; i < s_work_count; i++) {
+        if (y + RN_SHELF_ROW_H > RN_SHELF_HDR_H && y < view_bot) {
+            if (first < 0) first = i;
+            last = i;
+        }
+        y += RN_SHELF_ROW_H;
+    }
+    if (first >= 0) { *out_first = first; *out_last = last; }
+}
+
+static bool rn_thumb_is_loaded(int wi)
+{
+    for (int j = 0; j < RN_THUMB_SLOTS; j++)
+        if (s_thumb_work[j] == wi) return true;
+    return false;
+}
+
+static bool rn_thumb_is_priority_work(int wi)
+{
+    if (wi < 0 || wi >= s_work_count) return false;
+    if (rn_shelf_hero_visible() && wi == s_recent_work) return true;
+    int first, last;
+    rn_shelf_visible_rows(&first, &last);
+    if (last < first) return false;
+    int lo = first > 0 ? first - 1 : 0;
+    int hi = last + 1 < s_work_count ? last + 1 : s_work_count - 1;
+    return (wi >= lo && wi <= hi);
+}
+
+static bool rn_thumb_is_strictly_visible(int wi)
+{
+    if (wi < 0 || wi >= s_work_count) return false;
+    if (rn_shelf_hero_visible() && wi == s_recent_work) return true;
+    int first, last;
+    rn_shelf_visible_rows(&first, &last);
+    return (last >= first && wi >= first && wi <= last);
+}
+
+/* Queue the next missing cover ONLY within the visible shelf viewport (+1 row above/below).
+ * That window holds at most ~8 distinct works (< RN_THUMB_SLOTS = 12), so decoding always
+ * converges to s_thumb_pending = -1 with zero LRU thrashing even with 96 books! */
+static void rn_thumb_queue_visible(void)
+{
+    if (s_thumb_pending >= 0 && s_thumb_pending < s_work_count &&
+        rn_thumb_is_strictly_visible(s_thumb_pending) &&
+        s_works[s_thumb_pending].cover_path[0] && !rn_thumb_is_loaded(s_thumb_pending)) {
+        return;
+    }
+    s_thumb_pending = -1;
+    if (rn_shelf_hero_visible() && s_works[s_recent_work].cover_path[0] && !rn_thumb_is_loaded(s_recent_work)) {
+        s_thumb_pending = s_recent_work;
+        return;
+    }
+    int first, last;
+    rn_shelf_visible_rows(&first, &last);
+    if (last < first) return;
+    for (int i = first; i <= last; i++) {
+        if (s_works[i].cover_path[0] && !rn_thumb_is_loaded(i)) {
+            s_thumb_pending = i;
+            return;
+        }
+    }
+    if (last + 1 < s_work_count && s_works[last + 1].cover_path[0] && !rn_thumb_is_loaded(last + 1)) {
+        s_thumb_pending = last + 1;
+        return;
+    }
+    if (first > 0 && s_works[first - 1].cover_path[0] && !rn_thumb_is_loaded(first - 1)) {
+        s_thumb_pending = first - 1;
+        return;
+    }
+}
+
+static void rn_thumb_touch_visible_and_queue(void)
+{
+    if (rn_shelf_hero_visible()) {
+        for (int j = 0; j < RN_THUMB_SLOTS; j++)
+            if (s_thumb_work[j] == s_recent_work) { s_thumb_age[j] = ++s_thumb_tick; break; }
+    }
+    int first, last;
+    rn_shelf_visible_rows(&first, &last);
+    for (int i = first; i <= last; i++) {
+        for (int j = 0; j < RN_THUMB_SLOTS; j++)
+            if (s_thumb_work[j] == i) { s_thumb_age[j] = ++s_thumb_tick; break; }
+    }
+    rn_thumb_queue_visible();
 }
 
 static void rn_thumb_invalidate_all(void)
@@ -761,38 +929,66 @@ static const uint16_t *rn_thumb_lookup(int work_idx)
             return s_thumb_pix[i];
         }
     }
-    if (s_thumb_pending < 0 && s_works[work_idx].cover_path[0])
+    if (s_works[work_idx].cover_path[0] &&
+        (s_thumb_pending < 0 || !rn_thumb_is_strictly_visible(s_thumb_pending)))
         s_thumb_pending = work_idx;
     return 0;
+}
+
+static void rn_preload_one_cached_thumb(int wi, int *slot)
+{
+    if (*slot >= RN_THUMB_SLOTS || wi < 0 || wi >= s_work_count) return;
+    if (!s_works[wi].cover_path[0] || rn_thumb_is_loaded(wi)) return;
+    if (rn_load_cached_thumb_only(&s_works[wi], s_thumb_pix[*slot])) {
+        s_thumb_work[*slot] = wi;
+        s_thumb_age[*slot] = ++s_thumb_tick;
+        (*slot)++;
+    }
 }
 
 /* Preload already-cached .rnt thumbnails (<1ms each, zero JPEG decode!) for frame 0 */
 static void rn_preload_cached_thumbs(void)
 {
-    int lim = s_work_count < RN_THUMB_SLOTS ? s_work_count : RN_THUMB_SLOTS;
     int slot = 0;
-    for (int i = 0; i < lim && slot < RN_THUMB_SLOTS; i++) {
-        if (!s_works[i].cover_path[0]) continue;
-        if (rn_load_cached_thumb_only(&s_works[i], s_thumb_pix[slot])) {
-            s_thumb_work[slot] = i;
-            s_thumb_age[slot] = ++s_thumb_tick;
-            slot++;
-        }
+    if (s_recent_work >= 0 && s_recent_work < s_work_count)
+        rn_preload_one_cached_thumb(s_recent_work, &slot);
+    int first, last;
+    rn_shelf_visible_rows(&first, &last);
+    if (last >= first) {
+        for (int i = first; i <= last && slot < RN_THUMB_SLOTS; i++)
+            rn_preload_one_cached_thumb(i, &slot);
+        if (last + 1 < s_work_count) rn_preload_one_cached_thumb(last + 1, &slot);
+        if (first > 0) rn_preload_one_cached_thumb(first - 1, &slot);
     }
+    int lim = s_work_count < RN_THUMB_SLOTS ? s_work_count : RN_THUMB_SLOTS;
+    for (int i = 0; i < lim && slot < RN_THUMB_SLOTS; i++)
+        rn_preload_one_cached_thumb(i, &slot);
 }
 
 static void rn_thumb_decode_pending(void)
 {
-    if (s_thumb_pending < 0 || s_thumb_pending >= s_work_count) return;
+    if (s_thumb_pending < 0 || s_thumb_pending >= s_work_count) { s_thumb_pending = -1; return; }
     rn_jpg_job_cancel();
     int wi = s_thumb_pending;
     s_thumb_pending = -1;
+    if (rn_thumb_is_loaded(wi)) { rn_thumb_queue_visible(); return; }
 
-    int slot = 0;
+    /* Pick empty slot first, else oldest NON-priority slot so visible covers are never evicted */
+    int slot = -1;
     uint32_t best_age = 0xFFFFFFFFu;
     for (int i = 0; i < RN_THUMB_SLOTS; i++) {
         if (s_thumb_work[i] < 0) { slot = i; break; }
-        if (s_thumb_age[i] < best_age) { best_age = s_thumb_age[i]; slot = i; }
+        if (!rn_thumb_is_priority_work(s_thumb_work[i]) && s_thumb_age[i] < best_age) {
+            best_age = s_thumb_age[i];
+            slot = i;
+        }
+    }
+    if (slot < 0) {
+        slot = 0;
+        best_age = 0xFFFFFFFFu;
+        for (int i = 0; i < RN_THUMB_SLOTS; i++) {
+            if (s_thumb_age[i] < best_age) { best_age = s_thumb_age[i]; slot = i; }
+        }
     }
     const rn_palette_t *p = rn_pal();
     uint16_t bg565 = rn_rgb565((uint8_t)(p->card >> 16), (uint8_t)(p->card >> 8), (uint8_t)p->card);
@@ -807,14 +1003,7 @@ static void rn_thumb_decode_pending(void)
         s_works[wi].cover_path[0] = 0;
     }
 
-    /* Queue the next visible work whose cover isn't in the LRU thumb cache yet */
-    for (int i = 0; i < s_work_count; i++) {
-        if (!s_works[i].cover_path[0]) continue;
-        bool loaded = false;
-        for (int j = 0; j < RN_THUMB_SLOTS; j++)
-            if (s_thumb_work[j] == i) { loaded = true; break; }
-        if (!loaded) { s_thumb_pending = i; break; }
-    }
+    rn_thumb_queue_visible();
 }
 
 /* Flush one coalesced checkpoint to FAT32 (ONLY called on quiet frames or urgent exit/HUD). */
@@ -1825,6 +2014,8 @@ static void rn_toggle_comic_zoom(int tap_x, int tap_y)
 static void rn_open_comic_chapter(int chap_idx, int start_page)
 {
     if (chap_idx < 0 || chap_idx >= s_chap_count) return;
+    rn_free_txt_img();
+    rn_rnf_unload();
     rn_free_zoom();
     rn_opt_buf_free();
     rn_free_ui_pool();
@@ -1838,6 +2029,7 @@ static void rn_open_comic_chapter(int chap_idx, int start_page)
     s_page_count = rn_scan_comic_pages(s_chapters[chap_idx].path, s_pages, RN_MAX_IMG_PAGES);
     s_chapters[chap_idx].page_count = (uint16_t)s_page_count;
     s_view = RN_VIEW_READ_COMIC;
+    s_boundary = 0;
     rn_hud_close(&s_hud);
     s_fit_ok = 0;
     rn_prefetch_invalidate();
@@ -1854,6 +2046,8 @@ static void rn_open_comic_chapter(int chap_idx, int start_page)
 
 static void rn_relayout_txt(uint32_t offset)
 {
+    rn_free_txt_zoom();
+    rn_sync_active_font();
     if (rn_txt_resume_offset(&s_txt, offset, s_prefs.font_sz, RN_SCREEN_W - 28, RN_SCREEN_H - 46))
         rn_persist_reading();
     s_dirty = 1;
@@ -1874,6 +2068,7 @@ static void rn_open_txt_path(const char *path, uint32_t resume_off)
     }
     s_relaunch_toc = s_txt.toc;
     s_view = RN_VIEW_READ_TXT;
+    s_boundary = 0;
     rn_hud_close(&s_hud);
     rn_relayout_txt(resume_off);
 }
@@ -1924,6 +2119,14 @@ static void rn_make_cur_bookmark(rn_bookmark_t *out, bool comic)
         out->pos   = s_txt.cur_off;
         out->pages = 0;
         out->pct   = (uint8_t)rn_txt_progress_pct(&s_txt);
+        if (s_txt.page_img[0]) {
+            const char *base = s_txt.page_img;
+            for (const char *q = s_txt.page_img; *q; q++) if (*q == '/') base = q + 1;
+            char ilbl[64];
+            strcpy(ilbl, "Image · ");
+            rn_copy_str(ilbl + strlen(ilbl), sizeof(ilbl) - strlen(ilbl), base);
+            rn_bm_utf8_copy(out->label, sizeof(out->label), ilbl);
+        }
         for (int i = 0; i < s_txt.line_count && !out->label[0]; i++) {
             rn_bm_utf8_copy(out->label, sizeof(out->label), s_txt.lines[i]);
         }
@@ -2248,6 +2451,7 @@ static void rn_comic_step_page(int dir)
 
 static void rn_txt_step_page(int dir)
 {
+    rn_free_txt_zoom();
     if (dir > 0) {
         if (!rn_txt_next_page(&s_txt, s_prefs.font_sz, RN_SCREEN_W - 28, RN_SCREEN_H - 46)) {
             s_boundary = dir; s_dirty = 1;
@@ -2599,6 +2803,7 @@ static void rn_draw_shelf(uint32_t *fb)
             rn_gfx_rect(fb, 0, fy, RN_SCREEN_W, view_bot - fy, p->bg);
         }
         rn_draw_scrollbar(fb, hdr_h, view_bot - hdr_h, s_shelf_scroll, rn_shelf_max_scroll(), p->muted);
+        rn_thumb_touch_visible_and_queue();
     }
 
     if (s_ui_pool) {
@@ -3053,21 +3258,154 @@ static void rn_draw_read_comic(uint32_t *fb)
     }
 }
 
+static void rn_apply_txt_zoom_anchor(int tap_x, int tap_y, int zw, int zh)
+{
+    int sw = (int)s_txt_img_src_w;
+    int sh = (int)s_txt_img_src_h;
+    if (s_txt_img_rot && sw > 0 && sh > 0) { int t = sw; sw = sh; sh = t; }
+
+    int fox, foy, fdw, fdh;
+    int zox, zoy, zdw, zdh;
+    rn_fit_rect_for_dims(sw, sh, RN_SCREEN_W, RN_TXT_IMG_H, &fox, &foy, &fdw, &fdh);
+    rn_fit_rect_for_dims(sw, sh, zw, zh, &zox, &zoy, &zdw, &zdh);
+
+    int cx = rn_clamp(tap_x - fox, 0, fdw > 1 ? fdw - 1 : 0);
+    int cy = rn_clamp(tap_y - foy, 0, fdh > 1 ? fdh - 1 : 0);
+    int zx = zox + (fdw > 0 ? (int)(((int64_t)cx * zdw + fdw / 2) / fdw) : 0);
+    int zy = zoy + (fdh > 0 ? (int)(((int64_t)cy * zdh + fdh / 2) / fdh) : 0);
+
+    s_pan_x = rn_clamp(zx - RN_SCREEN_W / 2, 0, zw - RN_SCREEN_W);
+    s_pan_y = rn_clamp(zy - RN_SCREEN_H / 2, 0, zh - RN_SCREEN_H);
+}
+
+static void rn_toggle_txt_zoom(int tap_x, int tap_y)
+{
+    s_diag_zoom_toggles++;
+    if (s_txt_zoomed) {
+        rn_free_txt_zoom();
+        s_dirty = 1;
+        return;
+    }
+    if (!s_txt.page_img[0] || !s_txt_img_ok) return;
+    rn_free_ui_pool();
+    rn_free_zoom();
+    s_zoom_buf = (uint16_t *)rn_alloc((uint32_t)(RN_ZOOM_W * RN_ZOOM_H * 2u));
+    if (!s_zoom_buf) {
+        rn_toast_show("Low memory: no zoom");
+        s_dirty = 1;
+        return;
+    }
+    const rn_palette_t *p = rn_pal();
+    uint16_t bg565 = rn_rgb565((uint8_t)(p->paper >> 16), (uint8_t)(p->paper >> 8), (uint8_t)p->paper);
+    int sw = 0, sh = 0;
+    if (!rn_decode_image_rgb565(s_txt.page_img, s_zoom_buf, RN_ZOOM_W, RN_ZOOM_H,
+                                false, s_txt_img_rot != 0, bg565, &sw, &sh)) {
+        rn_free_zoom();
+        rn_toast_show("Image zoom failed");
+        s_dirty = 1;
+        return;
+    }
+    if (sw > 0 && sh > 0) {
+        s_txt_img_src_w = (uint16_t)(sw <= 65535 ? sw : 65535);
+        s_txt_img_src_h = (uint16_t)(sh <= 65535 ? sh : 65535);
+    }
+    s_zoom_w = RN_ZOOM_W;
+    s_zoom_h = RN_ZOOM_H;
+    s_zoom_is_g4 = 0;
+    s_zoom_ready = 1;
+    s_zoom_cached = 0;
+    s_txt_zoomed = 1;
+    rn_apply_txt_zoom_anchor(tap_x, tap_y, s_zoom_w, s_zoom_h);
+    rn_hud_close(&s_hud);
+    s_dirty = 1;
+}
+
+static bool rn_ensure_txt_img(const char *path, uint16_t bg565)
+{
+    if (s_txt_img_buf && s_txt_img_path[0] &&
+        strcmp(s_txt_img_path, path) == 0 && s_txt_img_bg == bg565) {
+        return s_txt_img_ok != 0;
+    }
+    rn_free_txt_zoom();
+    rn_copy_str(s_txt_img_path, sizeof(s_txt_img_path), path);
+    s_txt_img_bg = bg565;
+    s_txt_img_ok = 0;
+    s_txt_img_rot = 0;
+    s_txt_img_src_w = 0;
+    s_txt_img_src_h = 0;
+    if (!s_txt_img_buf) {
+        rn_free_ui_pool();
+        s_txt_img_buf = (uint16_t *)rn_alloc((uint32_t)(RN_SCREEN_W * RN_TXT_IMG_H * 2u));
+        if (!s_txt_img_buf) return false;
+    }
+    int pw = 0, ph = 0;
+    bool rot = false;
+    if (rn_probe_image_dims(path, &pw, &ph) && pw > 0 && ph > 0) {
+        s_txt_img_src_w = (uint16_t)(pw <= 65535 ? pw : 65535);
+        s_txt_img_src_h = (uint16_t)(ph <= 65535 ? ph : 65535);
+        if (pw * 100 > ph * 115) rot = true;
+    }
+    s_txt_img_rot = rot ? 1 : 0;
+    int sw = 0, sh = 0;
+    if (rn_decode_image_rgb565(path, s_txt_img_buf, RN_SCREEN_W, RN_TXT_IMG_H,
+                               false, rot, bg565, &sw, &sh)) {
+        if (sw > 0 && sh > 0) {
+            s_txt_img_src_w = (uint16_t)(sw <= 65535 ? sw : 65535);
+            s_txt_img_src_h = (uint16_t)(sh <= 65535 ? sh : 65535);
+        }
+        s_txt_img_ok = 1;
+        return true;
+    }
+    return false;
+}
+
 static void rn_draw_read_txt(uint32_t *fb)
 {
     const rn_palette_t *p = rn_pal();
     rn_gfx_rect(fb, 0, 0, RN_SCREEN_W, RN_SCREEN_H, p->paper);
 
-    rn_font_size_t fsz = rn_txt_font_enum(s_prefs.font_sz);
-    int step = rn_txt_line_step(s_prefs.font_sz);
-    int y = 16;
-    for (int i = 0; i < s_txt.line_count; i++) {
-        if (s_txt.lines[i][0]) {
-            bool is_h = rn_is_heading_line(s_txt.lines[i], (int)strlen(s_txt.lines[i]));
-            rn_text_draw(fb, RN_SCREEN_W, RN_SCREEN_H, 14, y, RN_SCREEN_W - 28,
-                         s_txt.lines[i], fsz, is_h, p->ink, false);
+    if (s_txt.page_img[0]) {
+        uint16_t bg565 = rn_rgb565((uint8_t)(p->paper >> 16), (uint8_t)(p->paper >> 8), (uint8_t)p->paper);
+        uint32_t paper_xrgb = 0xff000000u | p->paper;
+        bool night_dim = (s_prefs.night != 0);
+        if (s_txt_zoomed && s_zoom_buf && s_zoom_ready && s_txt_img_bg == bg565) {
+            int zw = s_zoom_w > RN_SCREEN_W ? s_zoom_w : RN_ZOOM_W;
+            for (int y = 0; y < RN_SCREEN_H; y++) {
+                const uint16_t *src = s_zoom_buf + (s_pan_y + y) * zw + s_pan_x;
+                uint32_t *dst = fb + y * RN_SCREEN_W;
+                for (int x = 0; x < RN_SCREEN_W; x++) {
+                    uint16_t c = src[x];
+                    if (c == bg565) dst[x] = paper_xrgb;
+                    else dst[x] = night_dim ? rn_dim_comic_pixel(c) : rn_rgb565_to_xrgb(c);
+                }
+            }
+            if (s_hud.open) rn_draw_reading_hud(fb, false);
+            return;
         }
-        y += step;
+        if (rn_ensure_txt_img(s_txt.page_img, bg565)) {
+            int n = RN_SCREEN_W * RN_TXT_IMG_H;
+            for (int i = 0; i < n; i++) {
+                uint16_t c = s_txt_img_buf[i];
+                if (c == bg565) { fb[i] = paper_xrgb; continue; }
+                fb[i] = night_dim ? rn_dim_comic_pixel(c) : rn_rgb565_to_xrgb(c);
+            }
+        } else {
+            rn_gfx_rrect(fb, 34, 176, 172, 54, 10, p->card, 1, p->border);
+            rn_text_draw_centered(fb, 34, 176, 172, 54, "Image file missing", RN_FONT_MD, false, p->muted);
+        }
+    } else {
+        rn_font_size_t fsz = rn_txt_font_enum(s_prefs.font_sz);
+        int step = rn_txt_line_step(s_prefs.font_sz);
+        int y = 16;
+        for (int i = 0; i < s_txt.line_count; i++) {
+            if (s_txt.lines[i][0]) {
+                bool is_h = rn_is_heading_line(s_txt.lines[i], (int)strlen(s_txt.lines[i]));
+                rn_rnf_draw_line(fb, RN_SCREEN_W, RN_SCREEN_H, 14, y, RN_SCREEN_W - 28,
+                                 s_txt.lines[i], fsz, is_h, p->ink);
+            }
+            y += step;
+        }
+        rn_rnf_end_frame();
     }
 
     int pct = rn_txt_progress_pct(&s_txt);
@@ -3165,6 +3503,13 @@ static void rn_draw_settings(uint32_t *fb)
         rn_text_draw(fb, RN_SCREEN_W, RN_SCREEN_H, 20, 330, 154,
                      "Swipe right = next", RN_FONT_MD, false, p->ink, false);
         rn_gfx_toggle(fb, 180, 329, s_works[s_open_work].rtl, p->accent, p->border);
+    } else {
+        rn_gfx_rrect(fb, 10, 318, 220, 44, 10, p->card, 1, p->border);
+        rn_text_draw(fb, RN_SCREEN_W, RN_SCREEN_H, 20, 330, 86,
+                     "Novel font", RN_FONT_MD, true, p->ink, false);
+        rn_text_draw_right_vcenter(fb, RN_SCREEN_W, RN_SCREEN_H, 106, 318, 98, 44,
+                                   rn_active_font_name(), RN_FONT_SM, false, p->accent);
+        rn_text_draw_centered(fb, 204, 318, 20, 44, "›", RN_FONT_LG, false, p->muted);
     }
 
     /* Card 5: On-Device Manga Auto-Cache Manager (y = 370..418) */
@@ -3200,6 +3545,80 @@ static inline bool rn_pt_in_rect(int px, int py, int rx, int ry, int rw, int rh)
     return px >= rx && px < rx + rw && py >= ry && py < ry + rh;
 }
 
+static int rn_font_max_scroll(void)
+{
+    int total_rows = 1 + s_rnf_count;
+    int content_h = 6 + total_rows * RN_FONT_ROW_H + 16;
+    int view_h = RN_SCREEN_H - RN_FONT_HDR_H;
+    return content_h > view_h ? (content_h - view_h) : 0;
+}
+
+static void rn_draw_fonts(uint32_t *fb)
+{
+    const rn_palette_t *p = rn_pal();
+    rn_gfx_rect(fb, 0, 0, RN_SCREEN_W, RN_SCREEN_H, p->bg);
+
+    /* Scrollable font list body (y = RN_FONT_HDR_H .. RN_SCREEN_H) */
+    int active_idx = rn_active_font_idx();
+    int total_rows = 1 + s_rnf_count;
+    int y = RN_FONT_HDR_H + 6 - s_font_scroll;
+    for (int i = 0; i < total_rows; i++) {
+        if (y + RN_FONT_ROW_H > RN_FONT_HDR_H && y < RN_SCREEN_H) {
+            bool sel = (i == 0) ? (active_idx < 0) : (active_idx == i - 1);
+            rn_gfx_rrect(fb, 10, y + 3, 220, RN_FONT_ROW_H - 6, 9, p->card, 1, sel ? p->accent : p->border);
+            if (sel) rn_gfx_rect(fb, 10, y + 11, 3, RN_FONT_ROW_H - 22, p->accent);
+            const char *title = (i == 0) ? "System font" : s_rnf_list[i - 1].name;
+            rn_text_draw(fb, RN_SCREEN_W, RN_SCREEN_H, 22, y + 9, 170, title, RN_FONT_MD, sel,
+                         sel ? p->accent : p->ink, true);
+            char sub[64];
+            if (i == 0) {
+                rn_copy_str(sub, sizeof(sub), "Built in, no files needed");
+            } else {
+                uint32_t mb10 = (s_rnf_list[i - 1].file_size * 10u + 524288u) / 1048576u;
+                strcpy(sub, "Font file · ");
+                rn_fmt_uint(sub + strlen(sub), mb10 / 10u);
+                strcat(sub, ".");
+                rn_fmt_uint(sub + strlen(sub), mb10 % 10u);
+                strcat(sub, " MB");
+            }
+            rn_text_draw(fb, RN_SCREEN_W, RN_SCREEN_H, 22, y + 31, 174, sub, RN_FONT_XS, false, p->muted, true);
+            if (sel) {
+                rn_text_draw_centered(fb, 196, y + 3, 28, RN_FONT_ROW_H - 6, "✓", RN_FONT_LG, true, p->accent);
+            }
+        }
+        y += RN_FONT_ROW_H;
+    }
+    if (s_rnf_count == 0 && y + 48 < RN_SCREEN_H) {
+        rn_gfx_rrect(fb, 10, y + 6, 220, 48, 9, p->card, 1, p->border);
+        rn_text_draw(fb, RN_SCREEN_W, RN_SCREEN_H, 20, y + 13, 200, "You can add more fonts", RN_FONT_SM, true, p->ink, false);
+        rn_text_draw(fb, RN_SCREEN_W, RN_SCREEN_H, 20, y + 32, 200, "Put .rnf files in /Fonts", RN_FONT_XS, false, p->muted, false);
+    }
+    rn_draw_scrollbar(fb, RN_FONT_HDR_H, RN_SCREEN_H - RN_FONT_HDR_H, s_font_scroll, rn_font_max_scroll(), p->muted);
+
+    /* Top header + live typography preview card (opaque mask over scrolling rows) */
+    rn_gfx_rect(fb, 0, 0, RN_SCREEN_W, RN_FONT_HDR_H, p->bg);
+    if (p->skeuo_header) rn_gfx_vgrad(fb, 0, 0, RN_SCREEN_W, 48, p->header_top, p->header_bot);
+    else                 rn_gfx_rect(fb, 0, 0, RN_SCREEN_W, 48, p->header_top);
+    rn_gfx_rect(fb, 0, 47, RN_SCREEN_W, 1, p->border);
+    rn_text_draw_centered(fb, 6, 0, 66, 48, "‹ Back", RN_FONT_MD, false, p->header_ink);
+    rn_text_draw_centered(fb, 74, 0, 92, 48, "Novel font", RN_FONT_MD, true, p->header_ink);
+
+    /* Live Preview Card (y = 54..136) rendered in the currently selected font! */
+    rn_gfx_rrect(fb, 10, 54, 220, 82, 10, p->paper, 1, p->border);
+    rn_text_draw(fb, RN_SCREEN_W, RN_SCREEN_H, 20, 60, 120, "Preview", RN_FONT_XS, true, p->accent, false);
+    rn_text_draw_right_vcenter(fb, RN_SCREEN_W, RN_SCREEN_H, 120, 56, 100, 18,
+                               rn_active_font_name(), RN_FONT_XS, false, p->muted);
+    rn_font_size_t fsz = rn_txt_font_enum(s_prefs.font_sz);
+    int pstep = rn_txt_line_step(s_prefs.font_sz);
+    if (pstep > 29) pstep = 29;
+    rn_rnf_draw_line(fb, RN_SCREEN_W, RN_SCREEN_H, 20, 76, 196,
+                     "Read a page in your palm.", fsz, false, p->ink);
+    rn_rnf_draw_line(fb, RN_SCREEN_W, RN_SCREEN_H, 20, 76 + pstep, 196,
+                     "Folio 7 · 2026", fsz, false, p->muted);
+    rn_rnf_end_frame();
+    rn_gfx_rect(fb, 0, RN_FONT_HDR_H - 1, RN_SCREEN_W, 1, p->border);
+}
+
 static void rn_draw_all(void)
 {
     uint32_t *fb = rn_fb();
@@ -3212,6 +3631,7 @@ static void rn_draw_all(void)
     else if (s_view == RN_VIEW_SETTINGS)   rn_draw_settings(fb);
     else if (s_view == RN_VIEW_TXT_TOC)    rn_draw_txt_toc(fb);
     else if (s_view == RN_VIEW_BOOKMARKS)  rn_draw_bookmarks(fb);
+    else if (s_view == RN_VIEW_FONTS)      rn_draw_fonts(fb);
 
     if (s_del_job.active) {
         const rn_palette_t *p = rn_pal();
@@ -3380,9 +3800,12 @@ static void rn_hud_dispatch(rn_hud_action_t action, int pct)
                 rn_load_comic_page(pg);
                 s_save_urgent = 1;
             }
-        } else if (!comic && rn_txt_seek_pct(&s_txt, pct, s_prefs.font_sz, RN_SCREEN_W - 28, RN_SCREEN_H - 46)) {
-            rn_persist_reading();
-            s_save_urgent = 1;
+        } else if (!comic) {
+            rn_free_txt_zoom();
+            if (rn_txt_seek_pct(&s_txt, pct, s_prefs.font_sz, RN_SCREEN_W - 28, RN_SCREEN_H - 46)) {
+                rn_persist_reading();
+                s_save_urgent = 1;
+            }
         }
         break;
     case RN_HUD_ACT_STEP_PREV:
@@ -3398,6 +3821,7 @@ static void rn_hud_dispatch(rn_hud_action_t action, int pct)
         break;
     case RN_HUD_ACT_BACK: case RN_HUD_ACT_TOC:
         if (s_save_pending) s_save_urgent = 1;
+        rn_free_txt_zoom();
         rn_opt_buf_free();
         rn_release_comic_pools();
         rn_hud_close(&s_hud); rn_cache_invalidate();
@@ -3447,6 +3871,19 @@ static void rn_toggle_hud(void)
 static inline bool rn_is_comic_edge_zone(int x, int y)
 {
     return !s_zoomed && !s_hud.open &&
+           y >= RN_COMIC_EDGE_Y0 && y < RN_COMIC_EDGE_Y1 &&
+           (x < RN_COMIC_EDGE_W || x >= RN_SCREEN_W - RN_COMIC_EDGE_W);
+}
+
+static inline bool rn_is_txt_img_body(int y)
+{
+    return s_view == RN_VIEW_READ_TXT && s_txt.page_img[0] != 0 && s_txt_img_ok &&
+           !s_boundary && !rn_hud_hits_panel(&s_hud, y);
+}
+
+static inline bool rn_is_txt_img_edge_zone(int x, int y)
+{
+    return !s_txt_zoomed && !s_hud.open &&
            y >= RN_COMIC_EDGE_Y0 && y < RN_COMIC_EDGE_Y1 &&
            (x < RN_COMIC_EDGE_W || x >= RN_SCREEN_W - RN_COMIC_EDGE_W);
 }
@@ -3508,7 +3945,16 @@ static void rn_handle_tap(int x, int y)
             return;
         }
         if (y >= 318 && y < 362) {
-            if (rn_settings_has_comic()) rn_change_direction();
+            if (rn_settings_has_comic()) {
+                rn_change_direction();
+            } else {
+                rn_free_txt_zoom();
+                rn_sync_active_font();
+                s_font_scroll = 0;
+                s_scroll_vel = 0;
+                s_scroll_frac = 0;
+                s_view = RN_VIEW_FONTS;
+            }
             s_dirty = 1;
             return;
         }
@@ -3525,6 +3971,35 @@ static void rn_handle_tap(int x, int y)
             rn_toast_show("Comic cache cleared");
             s_dirty = 1;
             return;
+        }
+        return;
+    }
+
+    if (s_view == RN_VIEW_FONTS) {
+        if (y < 48) {
+            s_view = RN_VIEW_SETTINGS;
+            s_scroll_vel = 0;
+            s_scroll_frac = 0;
+            s_dirty = 1;
+            return;
+        }
+        if (y >= RN_FONT_HDR_H) {
+            int cy = y - RN_FONT_HDR_H + s_font_scroll - 6;
+            if (cy >= 0) {
+                int idx = cy / RN_FONT_ROW_H;
+                if (idx >= 0 && idx < 1 + s_rnf_count) {
+                    uint16_t tag = (idx == 0) ? 0u : s_rnf_list[idx - 1].tag;
+                    rn_prefs_set_font_tag(&s_prefs, tag);
+                    rn_prefs_save(&s_prefs);
+                    rn_sync_active_font();
+                    if (s_settings_back == RN_VIEW_READ_TXT && s_txt.file_size > 0) {
+                        rn_txt_resume_offset(&s_txt, s_txt.cur_off, s_prefs.font_sz,
+                                             RN_SCREEN_W - 28, RN_SCREEN_H - 46);
+                        rn_persist_reading();
+                    }
+                    s_dirty = 1;
+                }
+            }
         }
         return;
     }
@@ -3727,7 +4202,15 @@ static void rn_handle_tap(int x, int y)
     }
 
     if (!is_comic) {
-        /* TXT has no zoom: center toggles HUD immediately (0 ms), generous 68 px edges turn page! */
+        if (s_txt.page_img[0] && s_txt_img_ok) {
+            if (rn_is_txt_img_edge_zone(x, y)) {
+                rn_txt_step_page(x < RN_SCREEN_W / 2 ? -1 : 1);
+            } else {
+                rn_toggle_hud();
+            }
+            return;
+        }
+        /* Plain TXT has no zoom: center toggles HUD immediately (0 ms), generous 68 px edges turn page! */
         if (x >= RN_TXT_EDGE_W && x < RN_SCREEN_W - RN_TXT_EDGE_W) {
             rn_toggle_hud();
         } else {
@@ -3771,6 +4254,14 @@ static void rn_free_all_heap(bool flush_progress)
         if (s_fit_pool[i]) { rn_free(s_fit_pool[i]); s_fit_pool[i] = 0; }
     }
     if (s_ui_pool)      { rn_free(s_ui_pool);      s_ui_pool      = 0; }
+    if (s_txt_img_buf)  { rn_free(s_txt_img_buf);  s_txt_img_buf  = 0; }
+    s_txt_img_path[0] = 0;
+    s_txt_img_ok = 0;
+    s_txt_img_rot = 0;
+    s_txt_img_src_w = 0;
+    s_txt_img_src_h = 0;
+    s_txt_zoomed = 0;
+    rn_rnf_unload();
     if (s_relaunch_toc) { rn_free(s_relaunch_toc); s_relaunch_toc = 0; }
     s_txt.toc = 0;
     s_fit_buf = 0;
@@ -3845,6 +4336,7 @@ void rn_app_init(int w, int h)
         }
     }
     rn_ensure_state_dirs();
+    rn_rnf_scan_dir();
     s_recent_work = rn_find_recent_work();
     rn_preload_cached_thumbs();
 
@@ -3864,6 +4356,7 @@ static bool rn_is_list_body(int y)
     if (s_view == RN_VIEW_CHAPTERS)  return y >= RN_CHAP_HDR_H  && y < RN_SCREEN_H - RN_CHAP_BOT_H;
     if (s_view == RN_VIEW_TXT_TOC)   return y >= RN_TOC_HDR_H;
     if (s_view == RN_VIEW_BOOKMARKS) return y >= RN_BM_HDR_H;
+    if (s_view == RN_VIEW_FONTS)     return y >= RN_FONT_HDR_H;
     return false;
 }
 
@@ -3874,6 +4367,7 @@ static bool rn_is_header_zone(int y)
     if (s_view == RN_VIEW_TXT_TOC)   return y < RN_TOC_HDR_H;
     if (s_view == RN_VIEW_BOOKMARKS) return y < RN_BM_HDR_H;
     if (s_view == RN_VIEW_SETTINGS)  return y < 48;
+    if (s_view == RN_VIEW_FONTS)     return y < 48;
     return false;
 }
 
@@ -4076,12 +4570,12 @@ void rn_app_frame(int touch_x, int touch_y, int down)
             s_scroll_vel = 0;
             s_scroll_frac = 0;
 
-            /* Comic 2nd-DOWN double-tap candidate locking (works even when HUD is open
-             * as long as touch is on manga body, NOT a visible HUD panel or opt pill!). */
+            /* Comic & TXT-Illustration 2nd-DOWN double-tap candidate locking */
             bool opt_pill = (s_hud.open && !s_fit_stamp.size && !s_landscape && s_page_count > 1 &&
                              y >= 46 && y <= 82 && x >= 16 && x <= 224);
             bool comic_body = (s_view == RN_VIEW_READ_COMIC && !s_boundary && !rn_hud_hits_panel(&s_hud, y) && !opt_pill);
-            s_second_tap = (comic_body && s_pending_tap &&
+            bool img_zoom_body = comic_body || rn_is_txt_img_body(y);
+            s_second_tap = (img_zoom_body && s_pending_tap &&
                             rn_abs(x - s_pending_x) <= RN_DOUBLE_TAP_DIST &&
                             rn_abs(y - s_pending_y) <= RN_DOUBLE_TAP_DIST &&
                             (now - s_pending_ms) <= RN_DOUBLE_TAP_MS) ? 1 : 0;
@@ -4101,7 +4595,8 @@ void rn_app_frame(int touch_x, int touch_y, int down)
             int ay = rn_abs(y - s_press_y);
             int dist = ax > ay ? ax : ay;
             if (dist > s_moved) s_moved = dist;
-            bool unzoomed_reader = ((s_view == RN_VIEW_READ_COMIC && !s_zoomed) || s_view == RN_VIEW_READ_TXT) &&
+            bool unzoomed_reader = ((s_view == RN_VIEW_READ_COMIC && !s_zoomed) ||
+                                    (s_view == RN_VIEW_READ_TXT && !s_txt_zoomed)) &&
                                    !s_hud.open && !s_boundary;
             if (s_second_tap) {
                 /* Protect a locked 2nd tap against small thumb pad roll (<=26 px) so
@@ -4162,7 +4657,16 @@ void rn_app_frame(int touch_x, int touch_y, int down)
                         s_last_motion_frame = s_frame;
                     }
                     s_dirty = 1;
-                } else if (s_view == RN_VIEW_READ_COMIC && s_zoomed && !s_hud.open && !s_boundary) {
+                } else if (s_view == RN_VIEW_FONTS && s_swipe_axis == -1 && rn_is_list_body(s_press_y)) {
+                    s_font_scroll = rn_clamp(s_font_scroll - dy, 0, rn_font_max_scroll());
+                    if (dy) {
+                        int v16 = (-dy) * 16;
+                        s_drag_vel16 = s_drag_vel16 ? ((s_drag_vel16 + v16) >> 1) : v16;
+                        s_last_motion_frame = s_frame;
+                    }
+                    s_dirty = 1;
+                } else if (((s_view == RN_VIEW_READ_COMIC && s_zoomed) ||
+                            (s_view == RN_VIEW_READ_TXT && s_txt_zoomed)) && !s_hud.open && !s_boundary) {
                     int zw = s_zoom_w > RN_SCREEN_W ? s_zoom_w : RN_ZOOM_W;
                     int zh = s_zoom_h > RN_SCREEN_H ? s_zoom_h : RN_ZOOM_H;
                     s_pan_x = rn_clamp(s_pan_x - dx, 0, zw - RN_SCREEN_W);
@@ -4190,9 +4694,11 @@ void rn_app_frame(int touch_x, int touch_y, int down)
                 s_dirty = 1;
             }
             int tap_limit = rn_is_header_zone(s_press_y) ? RN_HDR_TAP_SLOP : RN_TAP_SLOP;
-            if (s_view == RN_VIEW_READ_COMIC && !s_boundary && !rn_hud_hits_panel(&s_hud, s_press_y)) {
+            if ((s_view == RN_VIEW_READ_COMIC && !s_boundary && !rn_hud_hits_panel(&s_hud, s_press_y)) ||
+                rn_is_txt_img_body(s_press_y)) {
+                bool is_z = (s_view == RN_VIEW_READ_COMIC) ? (s_zoomed != 0) : (s_txt_zoomed != 0);
                 if (s_second_tap)    tap_limit = RN_SECOND_TAP_SLOP;
-                else if (!s_zoomed)  tap_limit = RN_COMIC_TAP_SLOP;
+                else if (!is_z)      tap_limit = RN_COMIC_TAP_SLOP;
             }
             if (s_bright_drag) {
                 s_bright_drag = 0;
@@ -4214,6 +4720,18 @@ void rn_app_frame(int touch_x, int touch_y, int down)
                         s_pending_x = s_press_x;
                         s_pending_y = s_press_y;
                     }
+                } else if (rn_is_txt_img_body(s_press_y)) {
+                    if (s_second_tap) {
+                        rn_toggle_txt_zoom(s_press_x, s_press_y);
+                    } else if (rn_is_txt_img_edge_zone(s_press_x, s_press_y)) {
+                        rn_handle_tap(s_press_x, s_press_y);
+                    } else {
+                        /* Illustration corners & center (85.2%): hold 380 ms for double-tap zoom */
+                        s_pending_tap = 1;
+                        s_pending_ms = now;
+                        s_pending_x = s_press_x;
+                        s_pending_y = s_press_y;
+                    }
                 } else {
                     rn_handle_tap(s_press_x, s_press_y);
                 }
@@ -4227,7 +4745,7 @@ void rn_app_frame(int touch_x, int touch_y, int down)
             } else if (s_swipe_axis && s_zoomed && !s_hud.open && !s_boundary && s_view == RN_VIEW_READ_COMIC) {
                 rn_persist_reading();
                 s_save_urgent = 1;
-            } else if (!s_boundary && !s_hud.open && !s_zoomed &&
+            } else if (!s_boundary && !s_hud.open && !s_zoomed && !s_txt_zoomed &&
                        (s_view == RN_VIEW_READ_COMIC || s_view == RN_VIEW_READ_TXT) &&
                        rax >= RN_SWIPE_COMMIT_PX && rax * 3 >= ray * 2) {
                 if (s_view == RN_VIEW_READ_COMIC) rn_comic_step_page(rn_comic_swipe_step(hdx));
@@ -4264,6 +4782,10 @@ void rn_app_frame(int touch_x, int touch_y, int down)
             prev_off = s_bm_scroll;
             s_bm_scroll = rn_clamp(s_bm_scroll + step, 0, rn_bm_max_scroll());
             new_off = s_bm_scroll;
+        } else if (s_view == RN_VIEW_FONTS) {
+            prev_off = s_font_scroll;
+            s_font_scroll = rn_clamp(s_font_scroll + step, 0, rn_font_max_scroll());
+            new_off = s_font_scroll;
         } else {
             s_scroll_vel = 0; s_scroll_frac = 0;
         }

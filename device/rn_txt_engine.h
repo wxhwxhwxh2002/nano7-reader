@@ -31,6 +31,7 @@ typedef struct {
     uint32_t   next_off;
     int        line_count;
     char       lines[RN_TXT_MAX_LINES][RN_TXT_LINE_CAP];
+    char       page_img[256]; /* non-empty => current page is a full-page illustration */
 
     /* Navigation history for exact backward page turns */
     uint32_t   hist[RN_TXT_HIST_CAP];
@@ -115,24 +116,29 @@ static inline bool rn_is_heading_line(const char *s, int len)
                 return true;
         }
     }
-    /* Chinese / Japanese short chapter keywords: 序章/序言/前言/引子/楔子/幕間/尾声/终章/終章/后记/番外 */
+    /* Chinese / Japanese short chapter keywords: 序章/序言/前言/引子/楔子/幕間/幕间/尾声/终章/終章/后记/番外 */
     if (len >= 6) {
-        static const uint8_t k_kw[11][6] = {
+        static const uint8_t k_kw[12][6] = {
             {0xE5,0xBA,0x8F, 0xE7,0xAB,0xA0}, /* 序章 */
             {0xE5,0xBA,0x8F, 0xE8,0xA8,0x80}, /* 序言 */
             {0xE5,0x89,0x8D, 0xE8,0xA8,0x80}, /* 前言 */
             {0xE5,0xBC,0x95, 0xE5,0xAD,0x90}, /* 引子 */
             {0xE6,0xA5,0x94, 0xE5,0xAD,0x90}, /* 楔子 */
             {0xE5,0xB9,0x95, 0xE9,0x96,0x93}, /* 幕間 */
+            {0xE5,0xB9,0x95, 0xE9,0x97,0xB4}, /* 幕间 */
             {0xE5,0xB0,0xBE, 0xE5,0xA3,0xB0}, /* 尾声 */
             {0xE7,0xBB,0x88, 0xE7,0xAB,0xA0}, /* 终章 */
             {0xE7,0xB5,0x82, 0xE7,0xAB,0xA0}, /* 終章 */
             {0xE5,0x90,0x8E, 0xE8,0xAE,0xB0}, /* 后记 */
             {0xE7,0x95,0xAA, 0xE5,0xA4,0x96}, /* 番外 */
         };
-        for (int k = 0; k < 11; k++)
+        for (int k = 0; k < 12; k++)
             if (memcmp(s, k_kw[k], 6) == 0) return true;
     }
+    /* Light-novel circled chapter markers: ①..⑳ (U+2460..U+2473 = E2 91 A0..B3) */
+    if (len >= 6 && (uint8_t)s[0] == 0xE2 && (uint8_t)s[1] == 0x91 &&
+        (uint8_t)s[2] >= 0xA0 && (uint8_t)s[2] <= 0xB3)
+        return true;
     /* Japanese light novel markers: プロローグ / エピローグ / あとがき */
     if ((len >= 15 && (memcmp(s, "\xE3\x83\x97\xE3\x83\xAD\xE3\x83\xAD\xE3\x83\xBC\xE3\x82\xB0", 15) == 0 ||
                        memcmp(s, "\xE3\x82\xA8\xE3\x83\x94\xE3\x83\xAD\xE3\x83\xBC\xE3\x82\xB0", 15) == 0)) ||
@@ -154,6 +160,7 @@ static void rn_txt_close(rn_txt_doc_t *doc)
     doc->file_size = 0;
     doc->line_count = 0;
     doc->hist_len = 0;
+    doc->page_img[0] = 0;
 }
 
 static void rn_txt_scan_toc(rn_txt_doc_t *doc)
@@ -235,6 +242,16 @@ static bool rn_txt_open(rn_txt_doc_t *doc, const char *path)
     return doc->file_size > doc->bom_off;
 }
 
+static inline int rn_txt_measure_str_w(const char *s, rn_font_size_t fsz)
+{
+#ifdef RN_FONT_PACK_H
+    if (rn_rnf_active()) return rn_rnf_measure_w(s, fsz);
+#endif
+    int w = 0;
+    rn_text_measure(s, fsz, false, &w, 0);
+    return w;
+}
+
 /* Measure how many bytes of `src[0..rem)` fit into `max_w` pixels on one line.
  * Stops at '\n', '\r', or width overflow; prefers breaking after spaces for Latin. */
 static int rn_txt_fit_line(const char *src, int rem, rn_font_size_t fsz, int max_w,
@@ -266,8 +283,7 @@ static int rn_txt_fit_line(const char *src, int rem, rn_font_size_t fsz, int max
     /* Fast check: does the whole paragraph segment fit? */
     memcpy(out, src, (size_t)i);
     out[i] = 0;
-    int full_w = 0;
-    rn_text_measure(out, fsz, false, &full_w, 0);
+    int full_w = rn_txt_measure_str_w(out, fsz);
     if (full_w <= max_w) {
         int adv = i;
         if (adv < rem && src[adv] == '\r') adv++;
@@ -282,8 +298,7 @@ static int rn_txt_fit_line(const char *src, int rem, rn_font_size_t fsz, int max
         int cut = cp_off[mid];
         memcpy(out, src, (size_t)cut);
         out[cut] = 0;
-        int w = 0;
-        rn_text_measure(out, fsz, false, &w, 0);
+        int w = rn_txt_measure_str_w(out, fsz);
         if (w <= max_w) { best = mid; lo = mid + 1; }
         else hi = mid - 1;
     }
@@ -316,11 +331,88 @@ static inline bool rn_txt_str_is_blank(const char *s)
     return true;
 }
 
+static inline bool rn_txt_has_img_ext(const char *s, int len)
+{
+    if (len >= 4) {
+        char a = s[len - 4], b = s[len - 3], c = s[len - 2], d = s[len - 1];
+        if (b >= 'A' && b <= 'Z') b += 32;
+        if (c >= 'A' && c <= 'Z') c += 32;
+        if (d >= 'A' && d <= 'Z') d += 32;
+        if (a == '.' && ((b == 'j' && c == 'p' && d == 'g') || (b == 'p' && c == 'n' && d == 'g')))
+            return true;
+    }
+    if (len >= 5) {
+        char a = s[len - 5], b = s[len - 4], c = s[len - 3], d = s[len - 2], e = s[len - 1];
+        if (b >= 'A' && b <= 'Z') b += 32;
+        if (c >= 'A' && c <= 'Z') c += 32;
+        if (d >= 'A' && d <= 'Z') d += 32;
+        if (e >= 'A' && e <= 'Z') e += 32;
+        if (a == '.' && b == 'j' && c == 'p' && d == 'e' && e == 'g') return true;
+    }
+    return false;
+}
+
+/* Parse a standalone full-page illustration marker line: [RN:IMG:.img/001.jpg]
+ * Strictly resolves relative to doc_path's parent directory and rejects traversal / bad paths. */
+static bool rn_txt_parse_img_marker(const char *s, int rem, const char *doc_path,
+                                    char out_path[256], int *out_adv)
+{
+    int i = 0;
+    while (i < rem && (s[i] == ' ' || s[i] == '\t')) i++;
+    if (rem - i < 12 || memcmp(s + i, "[RN:IMG:", 8) != 0) return false;
+    int rstart = i + 8;
+    int rend = rstart;
+    while (rend < rem && s[rend] != ']' && s[rend] != '\r' && s[rend] != '\n') rend++;
+    if (rend >= rem || s[rend] != ']') return false;
+    int rlen = rend - rstart;
+    if (rlen <= 0 || rlen > 128) return false;
+
+    /* Must be the ONLY content on this line */
+    int j = rend + 1;
+    while (j < rem && (s[j] == ' ' || s[j] == '\t')) j++;
+    if (j < rem && s[j] != '\r' && s[j] != '\n') return false;
+    while (j < rem && (s[j] == '\r' || s[j] == '\n')) j++;
+
+    /* Strict relative path validation: no leading '/', no '\\', no empty / '.' / '..' segment */
+    const char *rel = s + rstart;
+    if (rel[0] == '/' || !rn_txt_has_img_ext(rel, rlen)) return false;
+    int seg_start = 0;
+    for (int k = 0; k <= rlen; k++) {
+        if (k < rlen && ((uint8_t)rel[k] < 0x20u || rel[k] == '\\')) return false;
+        if (k == rlen || rel[k] == '/') {
+            int sl = k - seg_start;
+            if (sl <= 0) return false;
+            if ((sl == 1 && rel[seg_start] == '.') ||
+                (sl == 2 && rel[seg_start] == '.' && rel[seg_start + 1] == '.'))
+                return false;
+            seg_start = k + 1;
+        }
+    }
+
+    /* Join onto doc_path's parent directory */
+    int dir_len = 0;
+    for (int k = 0; doc_path[k]; k++)
+        if (doc_path[k] == '/') dir_len = k;
+    int need = (dir_len > 0 ? dir_len + 1 : 0) + rlen;
+    if (need >= 256) return false;
+    int pos = 0;
+    if (dir_len > 0) {
+        memcpy(out_path, doc_path, (size_t)dir_len);
+        out_path[dir_len] = '/';
+        pos = dir_len + 1;
+    }
+    memcpy(out_path + pos, rel, (size_t)rlen);
+    out_path[pos + rlen] = 0;
+    *out_adv = j;
+    return true;
+}
+
 /* Internal single-page formatter from exact `start_off` (clamped to [bom_off, file_size)).
  * Sets doc->cur_off to the UTF-8 codepoint-aligned first rendered byte offset
  * (counted from byte 0 of the file, including BOM length per ROUND1.md). */
 static bool rn_txt_layout_page_exact(rn_txt_doc_t *doc, uint32_t start_off, int sz_idx, int max_w, int max_h)
 {
+    doc->page_img[0] = 0;
     if (doc->file_size <= doc->bom_off) return false;
     if (start_off < doc->bom_off) start_off = doc->bom_off;
     if (start_off >= doc->file_size) return false;
@@ -352,6 +444,17 @@ static bool rn_txt_layout_page_exact(rn_txt_doc_t *doc, uint32_t start_off, int 
     int consumed = 0;
 
     while (doc->line_count < max_lines && consumed < rem) {
+        char img_cand[256];
+        int img_adv = 0;
+        if (rn_txt_parse_img_marker(p + consumed, rem - consumed, doc->path, img_cand, &img_adv)) {
+            if (doc->line_count > 0) {
+                /* End text page right before the standalone full-page illustration */
+                break;
+            }
+            memcpy(doc->page_img, img_cand, sizeof(doc->page_img));
+            consumed += img_adv;
+            break;
+        }
         bool hard_nl = false;
         int adv = rn_txt_fit_line(p + consumed, rem - consumed, fsz, max_w,
                                   doc->lines[doc->line_count], &hard_nl);
@@ -379,7 +482,7 @@ static bool rn_txt_layout_page_exact(rn_txt_doc_t *doc, uint32_t start_off, int 
 
     doc->next_off = start_off + (uint32_t)consumed;
     if (doc->next_off > doc->file_size) doc->next_off = doc->file_size;
-    return doc->line_count > 0;
+    return doc->line_count > 0 || doc->page_img[0] != 0;
 }
 
 /* Land cleanly on the true final screen page of the TXT file (never wraps to 0!). */
@@ -471,6 +574,27 @@ static inline bool rn_txt_seek_pct(rn_txt_doc_t *doc, int pct, int sz_idx, int m
     if (pct >= 100) return rn_txt_layout_tail(doc, sz_idx, max_w, max_h);
     uint32_t span = doc->file_size - doc->bom_off;
     uint32_t off = doc->bom_off + (uint32_t)(((uint64_t)span * (uint32_t)pct) / 100u);
+    /* If percentage seek landed mid-line inside a [RN:IMG:...] marker, snap back to its '[' */
+    if (off > doc->bom_off) {
+        uint32_t back = (off - doc->bom_off > 160u) ? 160u : (off - doc->bom_off);
+        uint32_t probe_off = off - back;
+        rn_file_t f;
+        if (rn_file_open(&f, doc->path)) {
+            char tmp[320];
+            uint32_t got = rn_file_seek(&f, probe_off) ? rn_file_read(&f, tmp, sizeof(tmp) - 1u) : 0u;
+            rn_file_close(&f);
+            if (got > back) {
+                uint32_t ls = 0;
+                for (uint32_t i = back; i > 0; i--) {
+                    if (tmp[i - 1] == '\n') { ls = i; break; }
+                }
+                char dummy[256];
+                int dadv = 0;
+                if (rn_txt_parse_img_marker(tmp + ls, (int)(got - ls), doc->path, dummy, &dadv))
+                    off = probe_off + ls;
+            }
+        }
+    }
     return rn_txt_layout_page(doc, off, sz_idx, max_w, max_h);
 }
 
@@ -558,7 +682,7 @@ static bool rn_txt_prev_page(rn_txt_doc_t *doc, int sz_idx, int max_w, int max_h
     }
     /* Avoid tiny <50% stub jumps when anchor fell right before target inside a long paragraph:
      * back off ~7/8 of a full page so the user always sees a full prior screen with 0 skipped text! */
-    if (last_page_bytes > 64u && target > best && (target - best) < (last_page_bytes / 2u)) {
+    if (!doc->page_img[0] && last_page_bytes > 64u && target > best && (target - best) < (last_page_bytes / 2u)) {
         uint32_t back = (last_page_bytes * 7u) / 8u;
         uint32_t est = (target > doc->bom_off + back) ? (target - back) : doc->bom_off;
         if (est < best && rn_txt_layout_page_exact(doc, est, sz_idx, max_w, max_h)) {
