@@ -1,21 +1,21 @@
-# Reader Studio 与 Reader Next 的 4× 高清层
+# Reader Studio and Reader Next: the 4× HD layer
 
-2026-12-02 桌面端与设备端接口约定。每页的最终原图文件名包含扩展名，如 `01.png` 对应 `.rn1/01.png.zoom4`。原图、整页、3× 和 4× 分别校验。桌面端仅写作品目录，设备端管理自己的 .rnf/.rnz 缓存与阅读进度。
+Desktop/device interface agreed 2026-12-02. Each page's file name includes the original extension, e.g. `01.png` maps to `.rn1/01.png.zoom4`. Original, full-page, 3× and 4× are verified separately. The desktop writes only the title folder; the device manages its own .rnf/.rnz cache and progress.
 
-| 偏移 | 小端字段 | .zoom4 值 |
+| Offset | Little-endian field | .zoom4 value |
 | --- | --- | --- |
 | 0–3 | 4 bytes | ASCII RNC1 |
-| 4、5 | 两个 u8 | 1（G4）、2（4× 层） |
+| 4, 5 | two u8 | 1 (G4), 2 (4× layer) |
 | 6–7 | u16 | 0 |
-| 8、10 | 两个 u16 | 宽 960、高 1440 |
-| 12、16 | 两个 u32 | 最终原图字节数、原图全部字节的 FNV-1a 32 |
-| 20、24 | 两个 u32 | 691200、全部 payload 字节的 FNV-1a 32 |
-| 28–31 | u32 | 头部前 28 字节的 FNV-1a 32 |
+| 8, 10 | two u16 | width 960, height 1440 |
+| 12, 16 | two u32 | original size, FNV-1a 32 of all original bytes |
+| 20, 24 | two u32 | 691200, FNV-1a 32 of the whole payload |
+| 28–31 | u32 | FNV-1a 32 of the first 28 header bytes |
 
-像素按行从左至右，每字节高半字节为左像素。文件严格为 691232 字节。散列初值 2166136261，逐字节先异或后乘 16777619，按 32 位截断。旧 .fit 与 .zoom 的字段、大小和编码沿用 ROUND1.md。
+Pixels run left to right by row, high nibble first. The file is exactly 691232 bytes. The hash starts at 2166136261; for each byte, XOR then multiply by 16777619, truncated to 32 bits. Old .fit and .zoom fields, sizes and encodings follow ROUND1.md.
 
-设备端按需依次尝试 .zoom4、.zoom、有效机内 .rnz 和原图。G4 高清层在内存中保持打包，RGB565 .zoom 继续支持。同页同一打开会话内可以复用已验证原图指纹，每层仍检查自己的头和 payload。仅有 .fit 或任一层损坏均须能继续放大。桌面高清层在用户首次请求放大时读入。原有 388832 字节／再次放大 0 字节回归适用于只有有效 G4 .zoom 的样本。
+The device tries .zoom4, .zoom, a valid on-device .rnz, then the original. G4 HD layers stay packed in memory; RGB565 .zoom is still supported. Within one open session a verified original fingerprint may be reused, but each layer checks its own header and payload. Zoom must still work with only .fit, or with any layer damaged. Desktop HD layers load on the first zoom request. The earlier "388832 bytes / 0 bytes on re-zoom" regression applies only to samples with just a valid G4 .zoom.
 
-Reader Studio 的三个加速层可分别勾选。4× 默认关闭。自动色彩模式只为识别为黑白的页面输出 .zoom4，彩页可使用勾选的标准 .zoom；选择强制 G4 时，勾选的各层都导出灰度，保留原图选项仍保留彩色原文件。未支持 .zoom4 的阅读器可继续消费剩余层或原图。
+Reader Studio's three layers can be selected separately, with 4× off by default. Auto color writes .zoom4 only for B&W pages; color pages can use the standard .zoom. Forced G4 exports all selected layers in grayscale, while "keep original" still keeps color originals. Readers without .zoom4 support use the other layers or the original.
 
-联测请用同一页分别覆盖旧 3×、仅 4×、两层并存、4× 损坏但 3× 可用、仅 .fit 加机内 .rnz，以及源文件改变。记录首次源验证、首次高清就绪与同页再次放大的读量及耗时。B 机的实测结果由设备端回填。
+For joint testing, use one page to cover: old 3× only, 4× only, both, damaged 4× with good 3×, .fit plus on-device .rnz only, and a changed source file. Record bytes read and time for first verification, first HD ready and re-zoom. Device B results are filled in by the device side.

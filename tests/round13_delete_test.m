@@ -19,7 +19,7 @@
  *     - Single-chapter delete scrubs ONLY ch02 bookmarks/checkpoints, preserves ch03 intact.
  *  6. Partial failure metadata preservation (BOTH whole-book AND single-chapter):
  *     - On read-only subdir failure: surviving files, checkpoints, bookmarks, .rnt thumb,
- *       and last_hash ALL remain 100% intact with "部分文件未能删除，可重试" toast;
+ *       and last_hash ALL remain 100% intact with "Some files remain; retry" toast;
  *       after unlocking, retry succeeds and cleans both content & metadata cleanly!
  *  7. Empty-shelf landing & clean auto-exit of manage mode.
  */
@@ -444,7 +444,7 @@ static void test_partial_failure_preserves_saves(const char *locked_root)
         rn_bookmark_store_t bms;
         assert(rn_bm_load(&bms, lb_id) && bms.count == 1);
     }
-    assert(strcmp(s_toast, "部分文件未能删除，可重试") == 0);
+    assert(strcmp(s_toast, "Some files remain; retry") == 0);
 
     /* Unlock & retry -> now deletes cleanly AND purges all metadata! */
     assert(chmod(lb_sub_host, 0755) == 0);
@@ -510,7 +510,7 @@ static void test_partial_failure_preserves_saves(const char *locked_root)
         rn_bookmark_store_t bms;
         assert(rn_bm_load(&bms, lc_id) && bms.count == 1);
     }
-    assert(strcmp(s_toast, "部分文件未能删除，可重试") == 0);
+    assert(strcmp(s_toast, "Some files remain; retry") == 0);
 
     /* Unlock & retry chapter delete -> succeeds and cleans ch01 checkpoint + bookmark + thumb! */
     assert(chmod(lc_sub_host, 0755) == 0);

@@ -130,7 +130,7 @@ int main(int argc, char **argv)
     /* Bookmark the illustration page */
     rn_toggle_current_bookmark(false);
     assert(s_bm_store.count == 1);
-    assert(strstr(s_bm_store.items[0].label, "插图") != NULL);
+    assert(strstr(s_bm_store.items[0].label, "Image") != NULL);
     assert(s_bm_store.items[0].pos == img_off);
 
     /* Font size change while on illustration keeps us cleanly on illustration */

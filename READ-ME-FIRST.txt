@@ -1,0 +1,11 @@
+Folio 7 · 1.0 RC3
+
+Installing yourself: open docs/install-and-use.md (any text editor works).
+Using a local AI assistant: open docs/assistant-guide.md and copy the first task to it.
+2015 model with NanoApps 1.0.1 / ABI 2 already installed: unzip Folio-7-ABI2.zip and put the whole Reader Next.nanoapp into the nano's Apps folder. When upgrading, back up the old app and Data/ReaderNext first.
+Still on stock software: read section 1 of the guide and follow the upstream NanoApps setup.
+You can copy sample/first-book.txt straight into the nano's Books folder. To import books on a computer, fully unzip the package and open studio/reader-studio.html in desktop Chrome or Edge.
+
+Deleting on the device: "Edit" on the shelf removes a whole book; "Edit" on the chapter page removes only the selected chapter. Check the name before confirming. Deletion cannot be undone, so keep the original book and any progress backup. See docs/install-and-use.md.
+
+RC3 illustrated novels: copy the whole book folder into Books, including the hidden .img folder, not just the chapter TXT files. Custom fonts: convert a TTF or OTF you may use with Studio, put the result in Fonts in the nano's root, then open "Settings → Novel font". The built-in system font needs none of this.

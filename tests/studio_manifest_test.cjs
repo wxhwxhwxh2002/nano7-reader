@@ -44,7 +44,7 @@ async function run() {
       await writer.close();
       let interrupted = false;
       try { await commitPlan(compact); }
-      catch (err) { interrupted = err.message.includes('目标已发生变化'); }
+      catch (err) { interrupted = err.message.includes('The target changed'); }
       const countStale = async () => {
         let count = 0;
         for (const st of compact.staleSidecars) if (await existingFile(books, st.path)) count++;
@@ -81,7 +81,7 @@ async function run() {
         FileSystemFileHandle.prototype.getFile = async () => new File(['bad'], 'Truncated.rnf');
         await commitPlan(bad);
       } catch (err) {
-        caught = err.message.includes('写后校验失败');
+        caught = err.message.includes('Verification after writing failed');
       } finally {
         FileSystemFileHandle.prototype.getFile = original;
       }

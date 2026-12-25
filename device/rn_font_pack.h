@@ -4,7 +4,7 @@
  *
  * Design:
  *  - Discovers up to RN_RNF_MAX_FONTS (16) external .rnf packs inside /Fonts.
- *  - Each .rnf file stores 4 reading sizes (matching font_sz 0..3: 小/中/大/特大)
+ *  - Each .rnf file stores 4 reading sizes (matching font_sz 0..3: S/M/L/XL)
  *    with a sorted BMP index table (8 B/glyph) + packed 4-bit grayscale bitmaps.
  *  - Active-size index table (~64 KB for ~8,000 glyphs) + 128-slot LRU glyph
  *    cache (64 KB) live in RN_PERSIST_DATA-tracked OS heap (~128 KB total),

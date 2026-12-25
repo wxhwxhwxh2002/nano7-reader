@@ -126,7 +126,7 @@ static void test_txt_hardening_and_chapter_badge(const char *shot_dir)
     s_open_chap = 1;
     rn_open_txt_path(s_chapters[1].path, 0);
     assert(s_view == RN_VIEW_READ_TXT && s_txt.line_count == 1);
-    assert(strcmp(s_txt.lines[0], "(空白章节)") == 0);
+    assert(strcmp(s_txt.lines[0], "(Empty chapter)") == 0);
     assert(rn_txt_progress_pct(&s_txt) == 100);
     rn_txt_step_page(1);
     assert(s_boundary == 1);
