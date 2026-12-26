@@ -2,6 +2,8 @@
 
 [**↓ 下载 Folio 7 · 1.0 RC3**](https://github.com/wxhwxhwxh2002/nano7-reader/releases/tag/v1.0.0-rc.3)
 
+[**English community edition**](https://github.com/Pavel-4n/nano7-reader-English) by [@Pavel-4n](https://github.com/Pavel-4n) · [English installation guide](https://github.com/Pavel-4n/nano7-reader-English/blob/main/docs/install-and-use.md)
+
 在 iPod nano 7 上看小说和漫画。可以直接复制 UTF-8 文本或图片，也可以用随附的 Folio 7 Studio 在电脑上把 EPUB、PDF、CBZ 整理成书库。漫画支持双击放大和日漫翻页方向，小说与漫画都能存书签；边读边听时音量键照常调音乐。
 
 **RC3 支持带插图的小说和自选字体。** 在 Studio 导入 EPUB，正文插图会独立成页，宽图自动旋转，双击可放大 3 倍。也可以把自己的 TTF 或 OTF 转成四档字号的字体包，在 Nano 上预览和切换。这个版本还修复了书架超过 12 本时封面反复加载和末尾缺图的问题。[导入与使用方法](docs/安装与使用.md#插图和字体)
@@ -16,6 +18,8 @@
 - [交给本地 agent 安装，含可复制的任务说明](docs/给安装助手.md)
 
 桌面名称为 **Folio 7**，安装目录沿用 `Apps/Reader Next.nanoapp`。旧用户沿原目录升级即可保留阅读进度和手动书签。
+
+感谢 [Pavel-4n](https://github.com/wxhwxhwxh2002/nano7-reader/pull/1) 翻译阅读器、Studio 和安装指南，并分享英文 RC2 在 **2012 款 iPod nano 7** 上的实测结果与截图。
 
 ## 从源码构建
 
