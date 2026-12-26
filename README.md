@@ -64,3 +64,5 @@ The device package also links some libgcc integer routines from GCC 15.2; the li
 ![Chapter list](docs/screenshots/screenshot0006.bmp)
 ![Settings](docs/screenshots/screenshot0003.bmp)
 ![Delete mode](docs/screenshots/screenshot0007.bmp)
+![Fonts](docs/screenshots/screenshot0008.bmp)
+
