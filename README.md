@@ -12,7 +12,7 @@ To free space, tap "Edit" on the shelf to delete a whole book, or "Edit" in the 
 
 ## First use
 
-The published upstream release package is in Chinese; for the English `Reader Next.nanoapp` bundle, see the [fork pre-release](https://github.com/Pavel-4n/nano7-reader-English/releases) or build from source. Upstream device testing covered a **2015 iPod nano 7, 1.1.2 (39A10023), NanoApps 1.0.1 / ABI 2**; the RC2 English build was also verified on a **2012 iPod nano 7**. The RC3 English build has not yet been tested on a device.
+The published upstream release package is in Chinese; for the English `Reader Next.nanoapp` bundle, see the [fork pre-release](https://github.com/Pavel-4n/nano7-reader-English/releases) or build from source. Upstream device testing covered a **2015 iPod nano 7, 1.1.2 (39A10023), NanoApps 1.0.1 / ABI 2**; the RC2 English build was also verified on a **2012 iPod nano 7**. The RC3 English build has also been fully tested on a 2012 iPod nano 7.
 
 - [Install it yourself, import a first book, and roll back](docs/install-and-use.md)
 - [Have a local agent install it (includes a task you can copy)](docs/assistant-guide.md)
