@@ -55,7 +55,7 @@ The device package also links some libgcc integer routines from GCC 15.2; the li
 - Full setup guide: [docs/install-and-use.md](docs/install-and-use.md) and [docs/assistant-guide.md](docs/assistant-guide.md).
 - Direct `/Books`: UTF-8 `.txt` novels or sorted image folders.
 - Studio (`studio/reader-studio.html`): open in Chrome or Edge with `studio/pdfjs/` beside it, stage to an empty folder first, run preflight, then copy the output (including `.rn1` cache folders) into `/Books`.
-- **Hardware verified:** The RC2 English build was tested on a **2012 iPod nano 7** and was fully functional. RC3 has not been retested.
+- **Hardware verified:** Fully tested on a 2012 iPod nano 7, including the new RC3 features (custom fonts and EPUB illustrations). The original Chinese build was tested by its author on a 2015 model (1.1.2).
 - Note: single-file English novels may not auto-detect chapter headings like CJK titles.
 
 ## Screenshots
